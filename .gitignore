@@ -12,3 +12,9 @@ scout.toml
 out/
 shots/
 *.jsonl
+
+# the Owner's always-allowed sites
+sites.json
+
+# pages made by other tools
+.lavish/

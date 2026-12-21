@@ -3,13 +3,16 @@
 import asyncio
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
+from scout.approvals import Ask
 from scout.homepage import is_homepage, same_site
 
 log = logging.getLogger("scout.browser")
@@ -23,10 +26,11 @@ SESSION_IDLE = (
     60 * 60
 )  # seconds without a call before a session and its Seen URLs are dropped
 
-NEEDS_APPROVAL = (
-    "That URL needs the Owner's Approval, and Scout can't ask for one yet. "
+DENIED = (
+    "the Owner didn't approve it. Don't ask again for the same URL. "
     "Open a homepage, or a link from a page you've read."
 )
+MAX_ASKS = 3  # for one read, counting redirects
 HOP_GUARD = str(Path(__file__).with_name("hop_guard"))  # a small browser extension
 
 # Runs Scout's own fixed code in the page. The Agent can never supply any.
@@ -59,6 +63,14 @@ PROXY_ONLY = {
     "media.peerconnection.enabled": False,  # WebRTC
 }
 
+# Empty for anything but a web address. A name and password in a URL can disguise the real host.
+_NORMALISE = """(text) => {
+  try {
+    const url = new URL(text);
+    return /^https?:$/.test(url.protocol) && !url.username && !url.password ? url.href : '';
+  } catch { return ''; }
+}"""
+
 _HAS_TEXT = "() => document.body && document.body.innerText.trim().length > 0"
 
 
@@ -72,25 +84,36 @@ class ReadError(Exception):
     """A page couldn't be read. The message is safe to show the Agent."""
 
 
+class NeedsApproval(Exception):
+    def __init__(self, url: str):
+        super().__init__(url)
+        self.url = url
+
+
 @dataclass
 class Session:
     """One Agent's cookies and storage, and the URLs Scout has shown it."""
 
     context: object
+    always: Callable[[str], bool] = lambda url: False  # sites the Owner always allows
     seen: set[str] = field(default_factory=set)
+    once: set[str] = field(default_factory=set)  # approved for the read under way
     used: float = field(default_factory=time.monotonic)
 
     def may_open(self, url: str, here: str = "") -> bool:
         """The provenance rule. `here` is the page the browser is on, if any."""
-        if same_site(here, url) or is_homepage(url) or url in self.seen:
+        shown = self.seen | self.once
+        if same_site(here, url) or is_homepage(url) or url in shown:
             return True
         # The browser tries https first when a link says http.
-        return url.startswith("https:") and f"http{url[5:]}" in self.seen
+        if url.startswith("https:") and f"http{url[5:]}" in shown:
+            return True
+        return self.always(url)
 
 
 class Browser:
-    def __init__(self, camoufox):
-        self._camoufox = camoufox
+    def __init__(self, camoufox, approvals):
+        self._camoufox, self._approvals = camoufox, approvals
         self._sessions = {}
         self._lock = asyncio.Lock()
         self._pages = asyncio.Semaphore(MAX_PAGES)
@@ -105,27 +128,29 @@ class Browser:
             if not session:
                 context = await self._camoufox.new_context(service_workers="block")
                 _log_requests(context, agent)
-                session = Session(context)
+                always = partial(self._approvals.sites.allows, agent)
+                session = Session(context, always)
                 await context.route("**/*", lambda route: _gate(route, session, agent))
                 self._sessions[agent] = session
             session.used = time.monotonic()
             return session
 
-    async def read(self, agent: str, url: str) -> str:
+    async def read(self, agent: str, url: str, reason: str = "") -> str:
         try:
-            async with self._pages:
-                session = await self.session(agent)
-                if not session.may_open(url):
-                    log.warning("needs approval agent=%s url=%s", agent, url)
-                    raise ReadError(NEEDS_APPROVAL)
-                page = await session.context.new_page()
+            session = await self.session(agent)
+            once = set()  # the Approvals for this read; they end with it
+            for _ in range(MAX_ASKS + 1):
                 try:
-                    found = await _read(page, url, session)
-                finally:
-                    await page.close()
-                session.seen.update(href for _, href in found["links"])
-                session.used = time.monotonic()
-                return to_markdown(found)
+                    return await self._read(session, url, once)
+                except NeedsApproval as e:
+                    # Ask with no page open, because the Owner may take minutes.
+                    url = await self._as_browser_writes(session, e.url)
+                    ask = Ask(agent, "open", url, reason)
+                    if not session.may_open(url) and not await self._approvals.ask(ask):
+                        host = urlsplit(url).hostname
+                        raise ReadError(f"Not read: {host}: {DENIED}") from e
+                    once.add(url)
+            raise ReadError("Not read: too many redirects that need an Approval.")
         except PlaywrightTimeout as e:
             raise ReadError("Not read: the page took too long to load.") from e
         except PlaywrightError as e:
@@ -133,6 +158,33 @@ class Browser:
                 if code in e.message:
                     raise ReadError(f"Not read: {meaning}") from e
             raise ReadError(f"Not read: {e.message.splitlines()[0]}") from e
+
+    async def _read(self, session: Session, url: str, once: set[str]) -> str:
+        if not session.may_open(url) and url not in once:
+            raise NeedsApproval(url)
+        async with self._pages:
+            page = await session.context.new_page()
+            session.once |= once
+            try:
+                found = await _read(page, url, session)
+            finally:
+                session.once -= once
+                await page.close()
+        session.seen.update(href for _, href in found["links"])
+        session.used = time.monotonic()
+        return to_markdown(found)
+
+    async def _as_browser_writes(self, session: Session, url: str) -> str:
+        """The URL exactly as the browser will ask for it, so the Owner approves what opens."""
+        async with self._pages:
+            page = await session.context.new_page()
+            try:
+                url = await page.evaluate(_NORMALISE, url)
+            finally:
+                await page.close()
+        if not url:
+            raise ReadError("Not read: that isn't a web address Scout can open.")
+        return url
 
 
 async def wait_for_hop_guard(camoufox, tries: int = 50) -> None:
@@ -196,7 +248,9 @@ async def _read(page, url: str, session: Session) -> dict:
             )
     found = await page.evaluate(_EXTRACT, [MAX_TEXT, MAX_LINKS, MAX_URL])
     if not session.may_open(found["url"], url):  # a second check, in case one got past
-        raise ReadError(f"Not read: the site redirected. {NEEDS_APPROVAL}")
+        raise ReadError(
+            "Not read: the site redirected somewhere that needs an Approval."
+        )
     return found
 
 
@@ -228,11 +282,7 @@ class Tab:
                 if not self._hop or "NS_ERROR_ABORT" not in e.message:
                     raise
             if not self._session.may_open(self._hop, url):
-                log.warning("needs approval url=%s redirected_from=%s", self._hop, url)
-                host = urlsplit(self._hop).hostname
-                raise ReadError(
-                    f"Not read: the site redirected to {host}. {NEEDS_APPROVAL}"
-                )
+                raise NeedsApproval(self._hop)
             url = self._hop
         raise ReadError("Not read: too many redirects.")
 

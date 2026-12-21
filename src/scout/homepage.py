@@ -39,20 +39,21 @@ def is_homepage(url: str) -> bool:
         return False
 
 
-def same_site(url: str, other: str) -> bool:
-    """True if both are web pages on one host or registrable domain. Takes URLs as a browser gives them."""
+def site_of(url: str) -> str | None:
+    """The registrable domain of a web page, or its host if that can't be told. None if not a page."""
     try:
-        a, b = urlsplit(url), urlsplit(other)
-        if {a.scheme, b.scheme} - {"http", "https"}:
-            return False
-        if (
-            a.hostname and a.hostname == b.hostname
-        ):  # such as two pages on one github.io site
-            return True
-        site = _registrable_domain(a.hostname.split("."))
-        return site is not None and site == _registrable_domain(b.hostname.split("."))
-    except (ValueError, AttributeError):  # no host, or not a URL
-        return False
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            return None
+        return _registrable_domain(parts.hostname.split(".")) or parts.hostname
+    except ValueError:  # not a URL
+        return None
+
+
+def same_site(url: str, other: str) -> bool:
+    """True if both are web pages on one site. Takes URLs as a browser gives them."""
+    site = site_of(url)
+    return site is not None and site == site_of(other)
 
 
 def _is_homepage(url: str) -> bool:

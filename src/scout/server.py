@@ -21,13 +21,14 @@ def make_app(config: Config, browser):
     @server.tool(
         description="Read a web page: its main text and visible links, as markdown. "
         "Opens a site's homepage, such as https://example.com/, or a link from a page you've read, "
-        "copied exactly. Any other URL is refused."
+        "copied exactly. Any other URL needs the Owner's Approval, "
+        "which can take two minutes: say why in `reason`."
     )
-    async def read(url: str, ctx: Context) -> str:
+    async def read(url: str, ctx: Context, reason: str = "") -> str:
         agent = ctx.request_context.request.state.agent
         log.info("read agent=%s url=%s", agent, url)
         try:
-            return await browser.read(agent, url)
+            return await browser.read(agent, url, reason)
         except ReadError as e:
             raise ToolError(str(e)) from e
 

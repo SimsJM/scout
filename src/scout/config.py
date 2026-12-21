@@ -5,10 +5,12 @@ import re
 import ssl
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
-SETTINGS = {"listen", "port", "cert", "key", "agents"}
+NEEDED = {"listen", "port", "cert", "key", "agents"}
+OPTIONAL = {"approval_seconds", "sites", "telegram", "approver"}
+CHANNELS = ("none", "telegram", "approver")
 
 
 class ConfigError(Exception):
@@ -22,6 +24,14 @@ class Config:
     cert: str
     key: str
     agents: dict[str, str]  # SHA-256 of the token -> Agent name
+    channels: dict[str, str]  # Agent name -> its Approval channel
+    approval_seconds: int
+    sites: str
+    telegram_owner: int = 0
+    telegram_token: str = field(default="", repr=False)
+    approver_url: str = ""
+    approver_ca: str = ""
+    approver_token: str = field(default="", repr=False)
 
     def agent_for(self, authorization: str) -> str | None:
         """The Agent a bearer token belongs to, or None."""
@@ -41,9 +51,9 @@ def load(path: str | Path, env: Mapping[str, str]) -> Config:
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
         raise ConfigError(f"{path} is not valid TOML: {e}") from e
 
-    if unknown := raw.keys() - SETTINGS:
+    if unknown := raw.keys() - NEEDED - OPTIONAL:
         raise ConfigError(f"unknown setting: {', '.join(sorted(unknown))}")
-    if missing := SETTINGS - raw.keys():
+    if missing := NEEDED - raw.keys():
         raise ConfigError(f"{', '.join(sorted(missing))} is missing from {path}")
 
     for name in ("listen", "cert", "key"):
@@ -58,27 +68,88 @@ def load(path: str | Path, env: Mapping[str, str]) -> Config:
     except OSError as e:  # ssl.SSLError is one too
         raise ConfigError(f"can't use the certificate and key: {e}") from e
 
-    names = raw["agents"]
+    return Config(
+        listen=raw["listen"],
+        port=raw["port"],
+        cert=raw["cert"],
+        key=raw["key"],
+        **_agents(raw["agents"], env),
+        **_approvals(raw, env),
+    )
+
+
+def _agents(table, env) -> dict:
     if (
-        not isinstance(names, list)
-        or not names
-        or not all(
-            isinstance(n, str) and re.fullmatch(r"[a-z][a-z0-9_]*", n) for n in names
-        )
-        or len(set(names)) != len(names)
+        not isinstance(table, dict)
+        or not table
+        or not all(re.fullmatch(r"[a-z][a-z0-9_]*", name) for name in table)
+        or not all(isinstance(settings, dict) for settings in table.values())
     ):
         raise ConfigError(
-            'agents must be a list of different lower-case names, such as ["ada"]'
+            "each Agent needs a section with a lower-case name, such as [agents.ada]"
         )
-    agents = {}
-    for name in names:
-        variable = f"SCOUT_TOKEN_{name.upper()}"
-        token = env.get(variable, "")
-        if len(token) < 32:
+    agents, channels = {}, {}
+    for name, settings in table.items():
+        if unknown := settings.keys() - {"channel"}:
             raise ConfigError(
-                f"{variable} must be set to a token of 32 characters or more"
+                f"unknown setting for {name}: {', '.join(sorted(unknown))}"
             )
+        channel = settings.get("channel", "none")
+        if channel == "in-agent":
+            raise ConfigError(
+                f"{name} can't use the in-agent channel. It's not a safeguard: "
+                "a hijacked Agent could approve itself"
+            )
+        if channel not in CHANNELS:
+            raise ConfigError(f"{name}'s channel must be one of: {', '.join(CHANNELS)}")
+        token = _token(env, f"SCOUT_TOKEN_{name.upper()}")
         if digest(token) in agents:
             raise ConfigError(f"{name} and {agents[digest(token)]} have the same token")
         agents[digest(token)] = name
-    return Config(raw["listen"], raw["port"], raw["cert"], raw["key"], agents)
+        channels[name] = channel
+    return {"agents": agents, "channels": channels}
+
+
+def _approvals(raw, env) -> dict:
+    seconds = raw.get("approval_seconds", 120)
+    if type(seconds) is not int or not 10 <= seconds <= 600:
+        raise ConfigError("approval_seconds must be a number from 10 to 600")
+    sites = raw.get("sites", "sites.json")
+    if not isinstance(sites, str) or not sites:
+        raise ConfigError("sites must be a file name")
+    found = {"approval_seconds": seconds, "sites": sites}
+    for section in ("telegram", "approver"):
+        if not isinstance(raw.get(section, {}), dict):
+            raise ConfigError(f"{section} must be a section: [{section}]")
+    used = {a.get("channel") for a in raw["agents"].values()}
+    if "telegram" in used:
+        owner = raw.get("telegram", {}).get("owner")
+        if type(owner) is not int or owner <= 0:
+            raise ConfigError("[telegram] needs owner, the Owner's numeric Telegram ID")
+        found |= {
+            "telegram_owner": owner,
+            "telegram_token": _token(env, "SCOUT_TELEGRAM_TOKEN"),
+        }
+    if "approver" in used:
+        approver = raw.get("approver", {})
+        url, ca = approver.get("url", ""), approver.get("ca", "")
+        if not isinstance(url, str) or not url.startswith("https://"):
+            raise ConfigError("[approver] needs url, starting with https://")
+        if ca:
+            try:
+                ssl.create_default_context(cafile=ca)
+            except OSError as e:
+                raise ConfigError(f"can't use the Approver's certificate: {e}") from e
+        found |= {
+            "approver_url": url,
+            "approver_ca": ca,
+            "approver_token": _token(env, "SCOUT_APPROVER_TOKEN"),
+        }
+    return found
+
+
+def _token(env, variable: str) -> str:
+    token = env.get(variable, "")
+    if len(token) < 32:
+        raise ConfigError(f"{variable} must be set to a token of 32 characters or more")
+    return token

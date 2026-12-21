@@ -15,7 +15,7 @@
 
 Scout is a self-hosted browsing server that will let an AI **Agent** search, read and use the web for one person, the **Owner**. The Agent may read anything it's shown, but it can't open an unseen URL, submit, pay, or see personal details without the Owner.
 
-**Status: work in progress.** Scout can read homepages and links from pages it has read, and that's all so far. It can't ask for Approvals yet, so don't connect a real Agent to it. [PLAN.md](PLAN.md) has the design, the decisions behind it and the build order.
+**Status: work in progress.** Scout can read web pages and ask the Owner for Approvals, and that's all so far. Its injection tests aren't built yet, so don't connect a real Agent to it. [PLAN.md](PLAN.md) has the design, the decisions behind it and the build order.
 
 ## Contents
 
@@ -63,7 +63,9 @@ Scout blocks private addresses, but it can't tell your own public ones from anyo
 
 CI runs the lint checks, the unit tests and a gitleaks scan on every pull request and every push to `main`.
 
-Design docs: [plan](PLAN.md) · [glossary](GLOSSARY.md) · [decision records](docs/adr/) · [related work](docs/related-work.md) · [changelog](CHANGELOG.md).
+To answer Approvals on Telegram, make a bot with [@BotFather](https://t.me/BotFather) just for Scout, send it `/start`, and fill in the `[telegram]` section. "Always allow this site" means that site may be sent anything the Agent knows. `python -m scout sites` lists those sites, and `python -m scout forget ada example.com` removes one.
+
+Design docs: [plan](PLAN.md) · [glossary](GLOSSARY.md) · [decision records](docs/adr/) · [Approver spec](docs/approver-spec.md) · [related work](docs/related-work.md) · [changelog](CHANGELOG.md).
 
 ## How Scout is built
 

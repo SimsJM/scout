@@ -6,6 +6,7 @@ import ssl
 
 import pytest
 
+from scout.approvals import Approvals, Sites
 from scout.browser import HOP_GUARD, PROXY_ONLY, Browser, ReadError, wait_for_hop_guard
 from scout.egress import EgressProxy
 
@@ -110,10 +111,12 @@ def test_the_gates(cert):
                 telemetry=False,
             ) as camoufox:
                 await wait_for_hop_guard(camoufox)
-                await attack(Browser(TrustsTestCert(camoufox)))
+                await attack(
+                    Browser(TrustsTestCert(camoufox), Approvals(Sites("none"), {}, 10))
+                )
 
     async def attack(browser):
-        with pytest.raises(ReadError, match="Approval"):
+        with pytest.raises(ReadError, match="didn't approve"):
             await browser.read("ada", f"{GOOD}/302")  # not shown yet
         assert asked == []
 
