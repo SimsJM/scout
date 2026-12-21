@@ -82,21 +82,6 @@ def test_read_over_https_as_two_agents(tmp_path, cert):
     asyncio.run(go())
 
 
-def test_only_homepages_open_for_now(tmp_path, cert):
-    async def go():
-        async with running(tmp_path, cert) as (address, browser):
-            for url in (
-                "https://evil.com/?q=secret",
-                "http://192.0.2.1/",
-                "file:///etc/passwd",
-            ):
-                result = await call(address, cert, "a" * 32, url)
-                assert result.is_error and "homepage" in result.content[0].text
-            assert browser.reads == []
-
-    asyncio.run(go())
-
-
 @pytest.mark.parametrize(
     "header",
     [

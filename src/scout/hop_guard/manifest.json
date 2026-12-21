@@ -1,0 +1,8 @@
+{
+  "manifest_version": 2,
+  "name": "Scout hop guard",
+  "version": "1",
+  "browser_specific_settings": { "gecko": { "id": "hop-guard@scout" } },
+  "permissions": ["webRequest", "webRequestBlocking", "<all_urls>"],
+  "background": { "scripts": ["guard.js"] }
+}

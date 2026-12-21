@@ -2,6 +2,10 @@
 
 import asyncio
 import logging
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from urllib.parse import urljoin, urlsplit
 
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
@@ -12,10 +16,21 @@ log = logging.getLogger("scout.browser")
 
 MAX_TEXT = 50_000
 MAX_LINKS = 200
+MAX_URL = 2_000  # longer links are left out
 MAX_PAGES = 4  # open at once, across all Agents
+MAX_HOPS = 10
+SESSION_IDLE = (
+    60 * 60
+)  # seconds without a call before a session and its Seen URLs are dropped
+
+NEEDS_APPROVAL = (
+    "That URL needs the Owner's Approval, and Scout can't ask for one yet. "
+    "Open a homepage, or a link from a page you've read."
+)
+HOP_GUARD = str(Path(__file__).with_name("hop_guard"))  # a small browser extension
 
 # Runs Scout's own fixed code in the page. The Agent can never supply any.
-_EXTRACT = """([maxText, maxLinks]) => {
+_EXTRACT = """([maxText, maxLinks, maxUrl]) => {
   const main = document.querySelector('main, [role=main]');
   const root = main && main.innerText.trim().length > 200 ? main : document.body;
   const links = [];
@@ -24,7 +39,9 @@ _EXTRACT = """([maxText, maxLinks]) => {
     const text = a.innerText.replace(/\\s+/g, ' ').trim().slice(0, 100);
     const box = a.getBoundingClientRect();
     const shown = a.checkVisibility({opacityProperty: true, visibilityProperty: true});
-    if (text && shown && box.width > 1 && box.height > 1 && /^https?:/.test(a.href))
+    const onPage = box.right + scrollX > 0 && box.bottom + scrollY > 0;
+    if (text && shown && onPage && box.width > 1 && box.height > 1 &&
+        /^https?:/.test(a.href) && a.href.length <= maxUrl)
       links.push([text, a.href]);
   }
   const text = root ? root.innerText : '';
@@ -55,6 +72,22 @@ class ReadError(Exception):
     """A page couldn't be read. The message is safe to show the Agent."""
 
 
+@dataclass
+class Session:
+    """One Agent's cookies and storage, and the URLs Scout has shown it."""
+
+    context: object
+    seen: set[str] = field(default_factory=set)
+    used: float = field(default_factory=time.monotonic)
+
+    def may_open(self, url: str, here: str = "") -> bool:
+        """The provenance rule. `here` is the page the browser is on, if any."""
+        if same_site(here, url) or is_homepage(url) or url in self.seen:
+            return True
+        # The browser tries https first when a link says http.
+        return url.startswith("https:") and f"http{url[5:]}" in self.seen
+
+
 class Browser:
     def __init__(self, camoufox):
         self._camoufox = camoufox
@@ -62,22 +95,37 @@ class Browser:
         self._lock = asyncio.Lock()
         self._pages = asyncio.Semaphore(MAX_PAGES)
 
-    async def session(self, agent: str):
+    async def session(self, agent: str) -> Session:
         async with self._lock:  # two first calls at once must not make two sessions
-            if agent not in self._sessions:
+            session = self._sessions.get(agent)
+            if session and time.monotonic() - session.used > SESSION_IDLE:
+                del self._sessions[agent]
+                await session.context.close()
+                session = None
+            if not session:
                 context = await self._camoufox.new_context(service_workers="block")
                 _log_requests(context, agent)
-                self._sessions[agent] = context
-            return self._sessions[agent]
+                session = Session(context)
+                await context.route("**/*", lambda route: _gate(route, session, agent))
+                self._sessions[agent] = session
+            session.used = time.monotonic()
+            return session
 
     async def read(self, agent: str, url: str) -> str:
         try:
             async with self._pages:
-                page = await (await self.session(agent)).new_page()
+                session = await self.session(agent)
+                if not session.may_open(url):
+                    log.warning("needs approval agent=%s url=%s", agent, url)
+                    raise ReadError(NEEDS_APPROVAL)
+                page = await session.context.new_page()
                 try:
-                    return await _read(page, url)
+                    found = await _read(page, url, session)
                 finally:
                     await page.close()
+                session.seen.update(href for _, href in found["links"])
+                session.used = time.monotonic()
+                return to_markdown(found)
         except PlaywrightTimeout as e:
             raise ReadError("Not read: the page took too long to load.") from e
         except PlaywrightError as e:
@@ -85,6 +133,43 @@ class Browser:
                 if code in e.message:
                     raise ReadError(f"Not read: {meaning}") from e
             raise ReadError(f"Not read: {e.message.splitlines()[0]}") from e
+
+
+async def wait_for_hop_guard(camoufox, tries: int = 50) -> None:
+    """Return once the hop guard is stopping requests. Until then a redirect could get past."""
+    context = await camoufox.new_context()
+    try:
+        for _ in range(tries):
+            page = await context.new_page()
+            try:
+                await page.goto("https://hop-guard.invalid/", timeout=5_000)
+            except PlaywrightError as e:
+                if (
+                    "NS_ERROR_ABORT" in e.message
+                ):  # without the guard, the proxy answers instead
+                    return
+            finally:
+                await page.close()
+            await asyncio.sleep(0.2)
+    finally:
+        await context.close()
+    raise RuntimeError("the hop guard didn't start")
+
+
+async def _gate(route, session: Session, agent: str) -> None:
+    """Apply the provenance rule to every top-level page load, whatever started it."""
+    request = route.request
+    if request.is_navigation_request():
+        try:
+            frame = request.frame
+            top, here = frame.parent_frame is None, frame.url
+        except PlaywrightError:  # a new tab or window, which has no frame yet
+            top, here = True, ""
+        if top and not session.may_open(request.url, here):
+            log.warning("needs approval agent=%s url=%s", agent, request.url)
+            await route.abort("blockedbyclient")
+            return
+    await route.continue_()
 
 
 def _log_requests(context, agent: str) -> None:
@@ -100,22 +185,73 @@ def _log_requests(context, agent: str) -> None:
     )
 
 
-async def _read(page, url: str) -> str:
-    await page.goto(url, wait_until="domcontentloaded", timeout=45_000)
-    if not await _settled(page):
+async def _read(page, url: str, session: Session) -> dict:
+    tab = Tab(page, session)
+    url = await tab.open(url)
+    if not await tab.settle():
         await page.reload(wait_until="domcontentloaded", timeout=45_000)
-        if not await _settled(page):
+        if not await tab.settle():
             raise ReadError(
                 "Not read: the page stayed blank. The site may be blocking Scout."
             )
-    found = await page.evaluate(_EXTRACT, [MAX_TEXT, MAX_LINKS])
-    # shortcut: this keeps the page from the Agent, but the browser has already visited it. The
-    # egress proxy keeps that visit off private networks; issue 6 will stop the visit itself.
-    if not same_site(url, found["url"]) and not is_homepage(found["url"]):
-        raise ReadError(
-            "Not read: the site redirected to a page that needs an Approval."
-        )
-    return to_markdown(found)
+    found = await page.evaluate(_EXTRACT, [MAX_TEXT, MAX_LINKS, MAX_URL])
+    if not session.may_open(found["url"], url):  # a second check, in case one got past
+        raise ReadError(f"Not read: the site redirected. {NEEDS_APPROVAL}")
+    return found
+
+
+class Tab:
+    """A page, and the redirect the hop guard last stopped on it, for Scout to check."""
+
+    def __init__(self, page, session: Session):
+        self.page, self._session, self._hop = page, session, None
+        page.on("response", self._note)
+
+    def _note(self, response) -> None:
+        request = response.request
+        if not request.is_navigation_request() or request.frame != self.page.main_frame:
+            return
+        self._hop = None
+        if 300 <= response.status < 400:
+            target = urljoin(response.url, response.headers.get("location", ""))
+            if _host(target) != _host(response.url):  # as in hop_guard/guard.js
+                self._hop = target
+
+    async def open(self, url: str) -> str:
+        """Open a URL, checking each redirect first. Returns the last URL opened."""
+        for _ in range(MAX_HOPS):
+            self._hop = None
+            try:
+                await self.page.goto(url, wait_until="domcontentloaded", timeout=45_000)
+                return url
+            except PlaywrightError as e:
+                if not self._hop or "NS_ERROR_ABORT" not in e.message:
+                    raise
+            if not self._session.may_open(self._hop, url):
+                log.warning("needs approval url=%s redirected_from=%s", self._hop, url)
+                host = urlsplit(self._hop).hostname
+                raise ReadError(
+                    f"Not read: the site redirected to {host}. {NEEDS_APPROVAL}"
+                )
+            url = self._hop
+        raise ReadError("Not read: too many redirects.")
+
+    async def settle(self) -> bool:
+        """Wait for the page, following redirects it starts by itself. False if it stays blank.
+
+        Shops do this: Boots sends new visitors to queue.boots.com and back.
+        """
+        for _ in range(MAX_HOPS):
+            shown = await _settled(self.page)
+            hop, here = self._hop, self.page.url
+            if not hop or not self._session.may_open(hop, here):
+                return shown
+            await self.open(hop)
+        return False
+
+
+def _host(url: str) -> str:
+    return urlsplit(url).netloc.removeprefix("www.")
 
 
 async def _settled(page) -> bool:

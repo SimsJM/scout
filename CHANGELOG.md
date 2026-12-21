@@ -6,7 +6,7 @@ All notable changes to Scout are listed here. The format follows [Keep a Changel
 
 ### Added
 
-- The walking skeleton: an MCP server over HTTPS, with a token and a separate browser session for each Agent. Its one tool, `read`, returns a page's text and visible links. For now it opens only homepages.
+- The walking skeleton: an MCP server over HTTPS, with a token and a separate browser session for each Agent. Its one tool, `read`, returns a page's text and visible links.
 - The homepage rule, `is_homepage(url)`, with a vendored Public Suffix List.
 - A block test, and a Docker image to run it in. Camoufox reached 28 of 29 UK sites from Docker.
 - `scripts/review.sh`, which asks two other AI models to review a pull request.
@@ -14,6 +14,8 @@ All notable changes to Scout are listed here. The format follows [Keep a Changel
 
 ### Security
 
+- The provenance rule: a page opens only if it's a homepage, a Seen URL or on the same site. It covers redirects, scripts, meta refresh, forms and new tabs. A small browser extension stops redirects to another host, because Playwright can't, and Scout won't start without it.
+- Sessions, with their cookies and Seen URLs, are dropped after an hour without a call.
 - The egress proxy: all browser traffic goes through it. It looks each host up once, refuses any address that isn't on the public internet, connects to the address it checked, and logs it. WebRTC and HTTP/3 are off.
 - `read` refuses a page if the site redirected to another site's page or to a private address, unless it's that site's homepage.
 - Camoufox's telemetry is turned off. It's on by default, and its reports wouldn't go through Scout's egress proxy.

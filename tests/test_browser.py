@@ -1,11 +1,20 @@
 import asyncio
 import logging
+import time
 
 import pytest
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
-from scout.browser import MAX_PAGES, Browser, ReadError, to_markdown
+from scout.browser import (
+    MAX_PAGES,
+    SESSION_IDLE,
+    Browser,
+    ReadError,
+    Session,
+    to_markdown,
+    wait_for_hop_guard,
+)
 
 URL = "https://argos.co.uk/"
 
@@ -21,6 +30,14 @@ class Page:
             blank,
         )
         self.loads, self.closed = 0, False
+        self.main_frame = object()
+
+    @property
+    def url(self):
+        return self.lands_on
+
+    def on(self, event, handler):
+        self.note = handler
 
     async def goto(self, url, **options):
         if self.error:
@@ -57,12 +74,22 @@ class Camoufox:
     def __init__(self, page=None):
         self.page = page
         self.handlers = {}
+        self.contexts = self.closed = 0
+
+    async def route(self, pattern, handler):
+        self.gate = handler
+
+    async def close(self):
+        self.closed += 1
 
     async def new_context(self, **options):
         await asyncio.sleep(0)
         context = type("Context", (), {})()
         context.new_page = self.new_page
         context.on = self.handlers.setdefault
+        context.route = self.route
+        context.close = self.close
+        self.contexts += 1
         return context
 
     async def new_page(self):
@@ -207,3 +234,178 @@ def test_each_agent_keeps_its_own_browser_session():
         assert ada is not bob
 
     asyncio.run(go())
+
+
+@pytest.mark.parametrize(
+    ("url", "here", "opens"),
+    [
+        ("https://shop.com/a?b=1#c", "", True),  # seen
+        (
+            "https://plain.com/a",
+            "",
+            True,
+        ),  # seen as http, and the browser tries https first
+        ("http://shop.com/a?b=1#c", "", False),  # seen as https only
+        ("https://shop.com/a?b=1", "", False),  # must match exactly
+        ("https://shop.com/a?b=2#c", "", False),
+        ("https://shop.com/A?b=1#c", "", False),
+        ("https://never-seen.com/", "", True),  # a homepage
+        ("https://never-seen.com/?q=secret", "", False),
+        ("https://never-seen.com/?q=secret", "about:blank", False),
+        ("https://argos.co.uk/basket", "https://www.argos.co.uk/", True),  # same site
+        ("https://evil.co.uk/basket", "https://www.argos.co.uk/", False),
+        ("https://a.github.io/x", "https://a.github.io/", True),
+        ("https://b.github.io/x", "https://a.github.io/", False),
+        ("file:///etc/passwd", "file:///", False),
+        ("about:blank", "about:blank", False),
+        ("", "", False),
+    ],
+)
+def test_the_provenance_rule(url, here, opens):
+    session = Session(None, {"https://shop.com/a?b=1#c", "http://plain.com/a"})
+    assert session.may_open(url, here) is opens
+
+
+def test_links_on_a_page_open_afterwards_for_that_agent_only():
+    async def go():
+        browser = Browser(Camoufox(Page()))
+        with pytest.raises(ReadError, match="Approval"):
+            await browser.read("ada", URL + "sale")
+        await browser.read("ada", URL)
+        await browser.read("ada", URL + "sale")
+        with pytest.raises(ReadError, match="Approval"):
+            await browser.read("bob", URL + "sale")
+
+    asyncio.run(go())
+
+
+def test_seen_urls_expire_with_the_session(monkeypatch):
+    async def go():
+        camoufox = Camoufox(Page())
+        browser = Browser(camoufox)
+        await browser.read("ada", URL)
+        later = time.monotonic() + SESSION_IDLE + 1
+        monkeypatch.setattr(time, "monotonic", lambda: later)
+        with pytest.raises(ReadError, match="Approval"):
+            await browser.read("ada", URL + "sale")
+        assert (camoufox.contexts, camoufox.closed) == (2, 1)  # cookies went too
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize(
+    ("navigation", "parent", "url", "stopped"),
+    [
+        (True, None, "https://evil.com/?q=1", True),
+        (True, None, "https://argos.co.uk/sale", False),
+        (True, "a page", "https://evil.com/?q=1", False),  # a frame inside the page
+        (False, None, "https://cdn.com/a.png", False),
+        (True, "no frame", "https://evil.com/?q=1", True),  # a new window
+        (True, "no frame", "https://argos.co.uk/sale", True),
+    ],
+)
+def test_the_gate_stops_top_level_loads(navigation, parent, url, stopped):
+    class Request:
+        def __init__(self):
+            self.url = url
+
+        def is_navigation_request(self):
+            return navigation
+
+        @property
+        def frame(self):
+            if parent == "no frame":
+                raise PlaywrightError(
+                    "Frame for this navigation request is not available"
+                )
+            return type("Frame", (), {"parent_frame": parent, "url": URL})
+
+    class Route:
+        request = Request()
+        done = None
+
+        async def abort(self, code):
+            self.done = "stopped"
+
+        async def continue_(self):
+            self.done = "went"
+
+    async def go():
+        camoufox, route = Camoufox(), Route()
+        await Browser(camoufox).session("ada")
+        await camoufox.gate(route)
+        return route.done
+
+    assert asyncio.run(go()) == ("stopped" if stopped else "went")
+
+
+@pytest.mark.parametrize(
+    ("location", "result"),
+    [
+        ("https://shop.argos.co.uk/en", "opened"),
+        ("https://sainsburys.co.uk/", "opened"),
+        ("https://evil.com/?q=1", "redirected to evil.com"),
+        ("//evil.com/a", "redirected to evil.com"),
+        (
+            "https://queue.argos.co.uk/",
+            "too many redirects",
+        ),  # there and back, for ever
+    ],
+)
+def test_each_redirect_is_checked_before_it_is_followed(location, result):
+    opened = []
+
+    class Redirects(Page):
+        async def goto(self, url, **options):
+            opened.append(url)
+            if url != URL and "queue" not in url:
+                self.lands_on = url
+                return
+            request = type(
+                "Request",
+                (),
+                {"frame": self.main_frame, "is_navigation_request": lambda self: True},
+            )()
+            headers = {"location": URL if "queue" in url else location}
+            self.note(
+                type(
+                    "Response",
+                    (),
+                    {"status": 302, "url": url, "headers": headers, "request": request},
+                )
+            )
+            raise PlaywrightError("Page.goto: NS_ERROR_ABORT")
+
+    if result == "opened":
+        assert location in read(Redirects())
+        assert opened == [URL, location]
+    else:
+        with pytest.raises(ReadError, match=result):
+            read(Redirects())
+        assert set(opened) <= {URL, location}
+        assert "evil" not in str(opened)
+
+
+@pytest.mark.parametrize(
+    ("errors", "starts"),
+    [
+        (["NS_ERROR_PROXY_BAD_GATEWAY", "NS_ERROR_ABORT"], True),
+        (["NS_ERROR_PROXY_BAD_GATEWAY"] * 3, False),
+        ([None] * 3, False),
+    ],
+)
+def test_scout_waits_for_the_hop_guard(errors, starts):
+    left = list(errors)
+
+    class Probe(Page):
+        async def goto(self, url, **options):
+            error = left.pop(0)
+            if error:
+                raise PlaywrightError(f"Page.goto: {error}")
+
+    wait = wait_for_hop_guard(Camoufox(Probe()), tries=len(errors))
+    if starts:
+        asyncio.run(wait)
+    else:
+        with pytest.raises(RuntimeError, match="hop guard"):
+            asyncio.run(wait)
