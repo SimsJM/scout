@@ -133,8 +133,8 @@ def main(methods, out, filt=""):
                 for n, u in urls: record(m, n, u, lambda n, u: run_page(page, n, u, shot_dir, m))
                 b.close()
         elif m == "D":
-            from camoufox.sync_api import Camoufox
-            with Camoufox(headless=True, locale="en-GB", os="windows") as b:
+            from camoucat.sync_api import Camoucat  # Camoufox, renamed December 2026
+            with Camoucat(headless=True, locale="en-GB", os="windows") as b:
                 page = b.new_page()
                 for n, u in urls: record("D", n, u, lambda n, u: run_page(page, n, u, shot_dir, "D"))
 
