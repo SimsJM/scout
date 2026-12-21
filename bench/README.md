@@ -34,5 +34,5 @@ Camoufox was renamed Camoucat in December 2026, so the image installs `camoucat`
 ```
 docker build -t scout-spike bench
 docker run --name bt --init --shm-size=1g scout-spike D run.jsonl
-docker cp bt:/home/pwuser/run.jsonl out/
+mkdir -p out && docker cp bt:/home/pwuser/run.jsonl out/
 ```
