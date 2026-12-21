@@ -112,8 +112,8 @@ class Session:
 
 
 class Browser:
-    def __init__(self, camoufox, approvals):
-        self._camoufox, self._approvals = camoufox, approvals
+    def __init__(self, camoufox, approvals, search=None):
+        self._camoufox, self._approvals, self._search = camoufox, approvals, search
         self._sessions = {}
         self._lock = asyncio.Lock()
         self._pages = asyncio.Semaphore(MAX_PAGES)
@@ -173,6 +173,25 @@ class Browser:
         session.seen.update(href for _, href in found["links"])
         session.used = time.monotonic()
         return to_markdown(found)
+
+    async def search(self, agent: str, query: str) -> str:
+        results = await self._search(agent, query)
+        session = await self.session(agent)
+        shown = []
+        async with self._pages:
+            page = await session.context.new_page()
+            try:
+                for title, url, summary in results:
+                    # As the browser writes it, or it wouldn't match when the Agent opens it.
+                    url = await page.evaluate(_NORMALISE, url)
+                    if url and len(url) <= MAX_URL:
+                        shown.append(
+                            f"- [{title.translate(_BRACKETS)}](<{url}>)\n  {summary}"
+                        )
+                        session.seen.add(url)
+            finally:
+                await page.close()
+        return "\n".join(shown) or "No results."
 
     async def _as_browser_writes(self, session: Session, url: str) -> str:
         """The URL exactly as the browser will ask for it, so the Owner approves what opens."""

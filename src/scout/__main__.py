@@ -17,6 +17,7 @@ from scout.approvals import Approvals, Approver, Sites, Telegram
 from scout.browser import HOP_GUARD, PROXY_ONLY, Browser, wait_for_hop_guard
 from scout.config import Config, ConfigError, load
 from scout.egress import EgressProxy
+from scout.search import Search
 from scout.server import make_app
 
 
@@ -49,7 +50,7 @@ async def serve(config: Config) -> None:
         await wait_for_hop_guard(camoufox)
         server = uvicorn.Server(
             uvicorn.Config(
-                make_app(config, Browser(camoufox, approvals)),
+                make_app(config, Browser(camoufox, approvals, Search(config.search))),
                 host=config.listen,
                 port=config.port,
                 ssl_certfile=config.cert,

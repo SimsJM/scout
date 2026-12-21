@@ -5,9 +5,11 @@ import logging
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
+from playwright.async_api import Error as PlaywrightError
 
 from scout.browser import ReadError
 from scout.config import Config
+from scout.search import SearchError
 
 log = logging.getLogger("scout")
 
@@ -31,6 +33,18 @@ def make_app(config: Config, browser):
             return await browser.read(agent, url, reason)
         except ReadError as e:
             raise ToolError(str(e)) from e
+
+    if config.search:
+
+        @server.tool(
+            description="Search the web. Returns up to 10 results, and any of them can be read."
+        )
+        async def search(query: str, ctx: Context) -> str:
+            agent = ctx.request_context.request.state.agent
+            try:
+                return await browser.search(agent, query)
+            except (SearchError, PlaywrightError) as e:
+                raise ToolError(str(e).splitlines()[0]) from e
 
     app = server.streamable_http_app(
         stateless_http=True,

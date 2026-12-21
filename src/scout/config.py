@@ -8,8 +8,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from scout.search import PROVIDERS
+
 NEEDED = {"listen", "port", "cert", "key", "agents"}
-OPTIONAL = {"approval_seconds", "sites", "telegram", "approver"}
+OPTIONAL = {"approval_seconds", "sites", "telegram", "approver", "search", "searxng"}
+BRAVE_URL = "https://api.search.brave.com/res/v1/web/search"
 CHANNELS = ("none", "telegram", "approver")
 
 
@@ -32,6 +35,9 @@ class Config:
     approver_url: str = ""
     approver_ca: str = ""
     approver_token: str = field(default="", repr=False)
+    search: list[tuple[str, str, str]] = field(
+        default_factory=list, repr=False
+    )  # see search.py
 
     def agent_for(self, authorization: str) -> str | None:
         """The Agent a bearer token belongs to, or None."""
@@ -75,6 +81,7 @@ def load(path: str | Path, env: Mapping[str, str]) -> Config:
         key=raw["key"],
         **_agents(raw["agents"], env),
         **_approvals(raw, env),
+        search=_search(raw, env),
     )
 
 
@@ -118,7 +125,7 @@ def _approvals(raw, env) -> dict:
     if not isinstance(sites, str) or not sites:
         raise ConfigError("sites must be a file name")
     found = {"approval_seconds": seconds, "sites": sites}
-    for section in ("telegram", "approver"):
+    for section in ("telegram", "approver", "searxng"):
         if not isinstance(raw.get(section, {}), dict):
             raise ConfigError(f"{section} must be a section: [{section}]")
     used = {a.get("channel") for a in raw["agents"].values()}
@@ -148,8 +155,26 @@ def _approvals(raw, env) -> dict:
     return found
 
 
-def _token(env, variable: str) -> str:
+def _search(raw, env) -> list[tuple[str, str, str]]:
+    names = raw.get("search", [])
+    if not isinstance(names, list) or not all(n in PROVIDERS for n in names):
+        raise ConfigError(f"search must be a list of: {', '.join(PROVIDERS)}")
+    providers = []
+    for name in names:
+        if name == "searxng":
+            url = raw.get("searxng", {}).get("url", "")
+            if not isinstance(url, str) or not url.startswith(("http://", "https://")):
+                raise ConfigError("[searxng] needs url")
+            providers.append((name, url, ""))
+        else:
+            providers.append((name, BRAVE_URL, _token(env, "SCOUT_BRAVE_TOKEN", 20)))
+    return providers
+
+
+def _token(env, variable: str, least: int = 32) -> str:
     token = env.get(variable, "")
-    if len(token) < 32:
-        raise ConfigError(f"{variable} must be set to a token of 32 characters or more")
+    if len(token) < least:
+        raise ConfigError(
+            f"{variable} must be set to a token of {least} characters or more"
+        )
     return token

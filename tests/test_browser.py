@@ -484,3 +484,22 @@ def test_an_approved_url_that_redirects_needs_another_approval():
             with pytest.raises(ReadError, match="b.com: the Owner didn't"):
                 asyncio.run(reading)
         assert [url for _, _, url, _ in owner.asked] == [first, second]
+
+
+def test_search_results_become_seen_urls():
+    async def search(agent, query):
+        return [
+            ("Kettle [sale]", URL + "kettle", "From 9.99"),
+            ("Bad", "file:///x", ""),
+        ]
+
+    async def go():
+        browser = Browser(Camoufox(Page()), Owner(), search)
+        assert await browser.search("ada", "kettle") == (
+            f"- [Kettle (sale)](<{URL}kettle>)\n  From 9.99"
+        )
+        assert "Hello" in await browser.read("ada", URL + "kettle")
+        with pytest.raises(ReadError, match="didn't approve"):
+            await browser.read("bob", URL + "kettle")
+
+    asyncio.run(go())

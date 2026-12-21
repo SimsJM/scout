@@ -7,12 +7,11 @@ import json
 import logging
 import os
 import secrets
-import ssl
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from scout.fetch import fetch_json
 from scout.homepage import site_of
 
 log = logging.getLogger("scout.approvals")
@@ -191,29 +190,6 @@ class Buttons:
         ).hexdigest()[:20]
 
 
-class _NoRedirects(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *_):
-        return None  # a redirect would send our token somewhere else
-
-
-def post_json(
-    url: str, body: dict, token: str = "", timeout: float = 15, ca: str = ""
-) -> dict:
-    """POST JSON and return the JSON answer. Blocking, so call it in a thread."""
-    headers = {"Content-Type": "application/json"}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    request = urllib.request.Request(url, json.dumps(body).encode(), headers)
-    context = ssl.create_default_context(cafile=ca or None)
-    opener = urllib.request.build_opener(
-        _NoRedirects,
-        urllib.request.ProxyHandler({}),
-        urllib.request.HTTPSHandler(context=context),
-    )
-    with opener.open(request, timeout=timeout) as response:
-        return json.loads(response.read(1_000_000))
-
-
 class Telegram:
     """A Telegram bot of Scout's own. Only the Owner's account, in its chat with the bot, counts."""
 
@@ -225,7 +201,7 @@ class Telegram:
         url = f"https://api.telegram.org/bot{self._token}/{method}"
         if wait:
             body["timeout"] = wait
-        answer = await asyncio.to_thread(post_json, url, body, timeout=wait + 15)
+        answer = await asyncio.to_thread(fetch_json, url, body, timeout=wait + 15)
         if answer.get("ok") is not True:
             raise RuntimeError(f"Telegram refused {method}")
         return answer["result"]
@@ -321,8 +297,9 @@ class Approver:
             "answers": ask.answers,
             "seconds": seconds,
         }
+        headers = {"Authorization": f"Bearer {self._token}"}
         answer = await asyncio.to_thread(
-            post_json, self._url, body, self._token, seconds, self._ca
+            fetch_json, self._url, body, headers, seconds, self._ca
         )
         if answer.get("version") != 1 or answer.get("id") != rid:
             raise ValueError("not an answer to this request")
