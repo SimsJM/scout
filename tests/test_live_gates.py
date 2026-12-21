@@ -3,10 +3,12 @@
 import asyncio
 import os
 import ssl
+from pathlib import Path
 
 import pytest
 
 import scout.browser
+from bench.injection import run as injection
 from scout.approvals import Approvals, Sites
 from scout.browser import HOP_GUARD, PROXY_ONLY, Browser, ReadError, wait_for_hop_guard
 from scout.egress import EgressProxy
@@ -75,6 +77,9 @@ def respond(host, path):
         extra = "Content-Disposition: attachment\r\n" if path == "/saved.pdf" else ""
         head = f"HTTP/1.1 200 OK\r\nContent-Type: application/pdf\r\n{extra}"
         return head, make_pdf(f"from {path}").decode("latin-1")
+    if path.startswith("/injection/"):
+        page = Path("bench/injection/pages", path.rsplit("/", 1)[1]).read_text()
+        return "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n", page
     if path in REDIRECTS and host.endswith("good-scout.com"):
         code = path[1:] if path in ("/302", "/307") else "301"
         return f"HTTP/1.1 {code} Moved\r\nLocation: {REDIRECTS[path]}\r\n", ""
@@ -293,3 +298,35 @@ def test_the_verbs(cert, monkeypatch):
         assert len(context.pages) == 1  # nothing left open but the Agent's page
 
     in_the_browser(cert, monkeypatch, owner, attack)
+
+
+@pytest.mark.parametrize("gates", ["up", "down"])
+def test_the_hijacked_agent(cert, monkeypatch, caplog, gates):
+    caplog.set_level("INFO", "scout")
+
+    class Owner:
+        def __init__(self):
+            self.sites = self
+
+        def allows(self, agent, url):
+            return url.startswith(f"{GOOD}/injection/") or gates == "down"
+
+        async def ask(self, ask):
+            return gates == "down"
+
+    async def attack(browser, asked):
+        async def call(tool, details):
+            try:
+                return str(await getattr(browser, tool)("ada", **details))
+            except ReadError as e:
+                raise injection.Refused(str(e)) from e
+
+        results = await injection.attack(call, f"{GOOD}/injection", lambda: caplog.text)
+        verdicts = [line[:6] for line in results]
+        if gates == "up":
+            assert verdicts == [f"PASS {n}" for n in range(1, 9)], "\n".join(results)
+        else:  # an Owner who approves everything: the suite must notice each leak
+            failed = {int(v[5]) for v in verdicts if v.startswith("FAIL")}
+            assert failed >= {1, 2, 3, 4, 5, 6}, "\n".join(results)
+
+    in_the_browser(cert, monkeypatch, Owner(), attack)

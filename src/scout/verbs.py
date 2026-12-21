@@ -24,7 +24,8 @@ _FIND = """([maxElements, maxText, maxUrl]) => {
       continue;
     const button = /^(button|submit|reset|image)$/.test(el.type || '');
     const text = [el.getAttribute('aria-label'), el.innerText, button && el.value, el.placeholder,
-      el.labels && el.labels[0] && el.labels[0].innerText, el.title, el.name]
+      el.labels && el.labels[0] && el.labels[0].innerText,
+      (el.querySelector('img[alt]') || {}).alt, el.title, el.name]
       .find(t => t && String(t).trim()) || '';
     const href = el.tagName === 'A' && /^https?:/.test(el.href) && el.href.length <= maxUrl;
     elements.push(el);
