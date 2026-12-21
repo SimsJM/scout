@@ -15,7 +15,7 @@
 
 Scout is a self-hosted browsing server that will let an AI **Agent** search, read and use the web for one person, the **Owner**. The Agent may read anything it's shown, but it can't open an unseen URL, submit, pay, or see personal details without the Owner.
 
-**Status: work in progress.** Scout can read a site's homepage, and that's all so far. It has no egress proxy or Approvals yet, so don't connect a real Agent to it. [PLAN.md](PLAN.md) has the design, the decisions behind it and the build order.
+**Status: work in progress.** Scout can read a site's homepage, and that's all so far. It has no provenance rule or Approvals yet, so don't connect a real Agent to it. [PLAN.md](PLAN.md) has the design, the decisions behind it and the build order.
 
 ## Contents
 
@@ -55,6 +55,10 @@ echo "SCOUT_TOKEN_ADA=$(openssl rand -hex 32)" >> .env
 uv run python -m camoucat fetch
 uv run --env-file .env python -m scout                 # https://localhost:8443/mcp
 ```
+
+Scout logs the full URL of every request its browser makes, so treat the log as private.
+
+Scout blocks private addresses, but it can't tell your own public ones from anyone else's. If devices on your network have public IPv6 addresses, or your router forwards ports to them, block those in the firewall of the machine Scout runs on.
 
 CI runs the lint checks, the unit tests and a gitleaks scan on every pull request and every push to `main`.
 
