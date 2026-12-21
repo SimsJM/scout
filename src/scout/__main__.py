@@ -1,0 +1,47 @@
+"""Start Scout: python -m scout [scout.toml]"""
+
+import asyncio
+import logging
+import os
+import sys
+
+import uvicorn
+from camoucat.async_api import AsyncCamoucat
+
+from scout.browser import Browser
+from scout.config import Config, ConfigError, load
+from scout.server import make_app
+
+
+async def serve(config: Config) -> None:
+    # Camoufox reports anonymous bot-check counts to its makers unless told not to, and those
+    # reports wouldn't go through Scout's egress proxy.
+    async with AsyncCamoucat(
+        headless=True, os="windows", locale="en-GB", telemetry=False
+    ) as camoufox:
+        await uvicorn.Server(
+            uvicorn.Config(
+                make_app(config, Browser(camoufox)),
+                host=config.listen,
+                port=config.port,
+                ssl_certfile=config.cert,
+                ssl_keyfile=config.key,
+                log_level="warning",
+            )
+        ).serve()
+
+
+def main() -> int:
+    logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(message)s")
+    logging.getLogger("scout").setLevel(logging.INFO)
+    try:
+        config = load(sys.argv[1] if len(sys.argv) > 1 else "scout.toml", os.environ)
+    except ConfigError as e:
+        print(f"Scout can't start: {e}", file=sys.stderr)
+        return 2
+    asyncio.run(serve(config))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
