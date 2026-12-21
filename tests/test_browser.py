@@ -6,18 +6,26 @@ import pytest
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
+import scout.browser
 from scout.browser import (
     _NORMALISE,
     MAX_PAGES,
     SESSION_IDLE,
     Browser,
+    Pace,
     ReadError,
     Session,
+    _downloaded,
     to_markdown,
     wait_for_hop_guard,
 )
 
 URL = "https://argos.co.uk/"
+
+
+@pytest.fixture(autouse=True)
+def no_waiting(monkeypatch):
+    monkeypatch.setattr(scout.browser, "MIN_GAP", 0)
 
 
 class Page:
@@ -222,7 +230,9 @@ def test_only_a_few_pages_open_at_once():
 
     async def go():
         browser = Browser(Camoufox(Slow()), Owner())
-        await asyncio.gather(*(browser.read("ada", URL) for _ in range(20)))
+        await asyncio.gather(
+            *(browser.read("ada", f"https://site{n}.com/") for n in range(20))
+        )
 
     asyncio.run(go())
     assert most == MAX_PAGES
@@ -503,3 +513,50 @@ def test_search_results_become_seen_urls():
             await browser.read("bob", URL + "kettle")
 
     asyncio.run(go())
+
+
+def test_one_site_loads_one_at_a_time_and_with_a_gap(monkeypatch):
+    monkeypatch.setattr(scout.browser, "MIN_GAP", 0.05)
+    began, open_now = {}, set()
+
+    async def load(pace, url, site):
+        async with pace.turn(url):
+            assert site not in open_now
+            open_now.add(site)
+            began.setdefault(site, []).append(time.monotonic())
+            await asyncio.sleep(0.01)
+            open_now.remove(site)
+
+    async def go():
+        pace, start = Pace(), time.monotonic()
+        urls = [
+            ("https://a.com/", "a"),
+            ("https://shop.a.com/x", "a"),
+            ("http://A.com/", "a"),
+        ]
+        await asyncio.gather(
+            *(load(pace, *u) for u in [*urls, ("https://b.com/", "b")])
+        )
+        first, second, third = began["a"]
+        assert second - first >= 0.05
+        assert third - second >= 0.05
+        assert first - start < 0.04
+        assert began["b"][0] - start < 0.04  # another site doesn't wait
+
+    asyncio.run(go())
+
+
+def test_a_file_nobody_asked_for_is_cancelled():
+    class Download:
+        page, cancelled = "a page", False
+
+        async def cancel(self):
+            self.cancelled = True
+
+    async def go():
+        download = Download()
+        _downloaded(Session(None), download)
+        await asyncio.sleep(0)
+        return download.cancelled
+
+    assert asyncio.run(go())
