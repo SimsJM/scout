@@ -24,7 +24,7 @@ def parse_psl(text: str) -> dict[str, bool]:
     return rules
 
 
-# Loaded at import, so a missing or broken list stops Scout instead of refusing every homepage.
+# Loaded at import, so a missing list stops Scout instead of refusing every homepage.
 _RULES = parse_psl(
     Path(__file__).with_name("public_suffix_list.dat").read_text(encoding="utf-8")
 )
