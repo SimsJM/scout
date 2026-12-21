@@ -5,6 +5,7 @@ Strict on purpose. A wrong False costs the Owner one tap; a wrong True can leak 
 
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 # Only a scheme, a host and an optional "/". A query, fragment, port or userinfo can't match.
 _URL = re.compile(r"https?://([^/?#@:\\\s]+)/?", re.IGNORECASE | re.ASCII)
@@ -35,6 +36,18 @@ def is_homepage(url: str) -> bool:
     try:
         return _is_homepage(url)
     except Exception:  # noqa: BLE001 - anything unclear is not a homepage
+        return False
+
+
+def same_site(url: str, other: str) -> bool:
+    """True if both are web pages under one registrable domain. Takes URLs as a browser gives them."""
+    try:
+        a, b = urlsplit(url), urlsplit(other)
+        if {a.scheme, b.scheme} - {"http", "https"}:
+            return False
+        site = _registrable_domain(a.hostname.split("."))
+        return site is not None and site == _registrable_domain(b.hostname.split("."))
+    except (ValueError, AttributeError):  # no host, or not a URL
         return False
 
 

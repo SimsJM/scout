@@ -1,0 +1,8 @@
+# Copy to scout.toml, which git ignores.
+# Each Agent's token goes in .env, never here: SCOUT_TOKEN_ADA=<output of: openssl rand -hex 32>
+
+listen = "127.0.0.1"  # "0.0.0.0" accepts connections from other machines: put a firewall in front
+port = 8443
+cert = "cert.pem"
+key = "key.pem"
+agents = ["ada"]

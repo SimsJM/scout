@@ -134,7 +134,7 @@ def main(methods, out, filt=""):
                 b.close()
         elif m == "D":
             from camoucat.sync_api import Camoucat  # Camoufox, renamed December 2026
-            with Camoucat(headless=True, locale="en-GB", os="windows") as b:
+            with Camoucat(headless=True, locale="en-GB", os="windows", telemetry=False) as b:
                 page = b.new_page()
                 for n, u in urls: record("D", n, u, lambda n, u: run_page(page, n, u, shot_dir, "D"))
 
