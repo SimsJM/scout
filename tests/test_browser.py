@@ -46,7 +46,8 @@ class Page:
         return self.lands_on
 
     def on(self, event, handler):
-        self.note = handler
+        if event == "response":
+            self.note = handler
 
     async def goto(self, url, **options):
         if self.error:
@@ -208,13 +209,46 @@ def test_a_crashed_browser_is_a_read_error():
         asyncio.run(Browser(Crashed(), Owner()).read("ada", URL))
 
 
-def test_every_request_is_logged_with_its_full_url(caplog):
+def test_what_leaves_is_logged_with_its_full_url(caplog):
     caplog.set_level(logging.INFO, "scout")
-    camoufox = Camoufox()
-    asyncio.run(Browser(camoufox, Owner()).session("ada"))
-    for url in ("https://evil.com/?q=secret", "data:text/plain,x"):
-        camoufox.handlers["request"](type("Request", (), {"url": url}))
-    assert caplog.messages == ["request agent=ada url=https://evil.com/?q=secret"]
+
+    def request(url, before=None, navigation=True):
+        about = {"url": url, "is_navigation_request": lambda self: navigation}
+        about |= {"redirected_from": before, "frame": Frame()}
+        return type("Request", (), about)()
+
+    class Frame:
+        parent_frame, url, page = None, "about:blank", None
+
+    class Route:
+        def __init__(self, request):
+            self.request = request
+
+        async def abort(self, code):
+            pass
+
+        async def continue_(self):
+            pass
+
+    async def go():
+        camoufox = Camoufox()
+        await Browser(camoufox, Owner()).session("ada")
+        first = request(URL)
+        await camoufox.gate(Route(first))
+        await camoufox.gate(Route(request("https://evil.com/?q=blocked")))
+        await camoufox.gate(Route(request("https://cdn.com/a?q=1", navigation=False)))
+        await camoufox.gate(Route(request("data:text/plain,x", navigation=False)))
+        note = camoufox.handlers["request"]
+        note(first)
+        note(request(URL + "next", first))
+        note(request("https://evil.com/?q=stopped", first))
+        note(request("https://cdn.com/b", first, navigation=False))
+
+    asyncio.run(go())
+    logged = [
+        m.split("url=")[1] for m in caplog.messages if m.startswith("request agent=ada")
+    ]
+    assert logged == [URL, "https://cdn.com/a?q=1", URL + "next", "https://cdn.com/b"]
 
 
 def test_only_a_few_pages_open_at_once():
@@ -346,7 +380,7 @@ def test_the_gate_stops_top_level_loads(navigation, parent, url, stopped):
                 raise PlaywrightError(
                     "Frame for this navigation request is not available"
                 )
-            return type("Frame", (), {"parent_frame": parent, "url": URL})
+            return type("Frame", (), {"parent_frame": parent, "url": URL, "page": None})
 
     class Route:
         request = Request()
@@ -560,3 +594,46 @@ def test_a_file_nobody_asked_for_is_cancelled():
         return download.cancelled
 
     assert asyncio.run(go())
+
+
+def test_verbs_need_an_open_page():
+    async def go():
+        browser = Browser(Camoufox(Page()), Owner())
+        for verb in (
+            browser.snapshot("ada"),
+            browser.click("ada", 1),
+            browser.back("ada"),
+        ):
+            with pytest.raises(ReadError, match="Open a page first"):
+                await verb
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("text", ["", "a\nb", "a\r", "a\tb", "a\u202eb", "a" * 501])
+def test_text_that_is_never_typed(text):
+    owner = Owner()
+    with pytest.raises(ReadError, match="no new lines"):
+        asyncio.run(Browser(Camoufox(Page()), owner).type("ada", 1, text))
+    assert owner.asked == []
+
+
+def test_the_sweep_closes_idle_sessions(monkeypatch):
+    async def go():
+        camoufox = Camoufox(Page())
+        browser = Browser(camoufox, Owner())
+        await browser.session("ada")
+        naps = iter([None])
+
+        async def nap(seconds):
+            if next(naps, "done") == "done":
+                raise asyncio.CancelledError
+            later = time.monotonic() + SESSION_IDLE + 1
+            monkeypatch.setattr(time, "monotonic", lambda: later)
+
+        monkeypatch.setattr(asyncio, "sleep", nap)
+        with pytest.raises(asyncio.CancelledError):
+            await browser.sweep()
+        return camoufox.closed
+
+    assert asyncio.run(go()) == 1

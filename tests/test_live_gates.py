@@ -28,6 +28,7 @@ PAGES = {
     "/js-hop": "hop text<script>location = '/302'</script>",
     "/offers-a-file": "offer text<a id=f href='/saved.pdf' download>f</a>"
     "<script>document.getElementById('f').click()</script>",
+    "/click-away": f"away text<button onclick=\"location='{EVIL}'\">More</button>",
     "/new-tab": f"tab text<a target=_blank href='{EVIL}'>go</a>",
     "/new-tab-hop": "tab text<a target=_blank href='/302'>go</a>",
 }
@@ -48,6 +49,22 @@ HIDDEN = """
 <a href=/h5></a><p style="display:none"><a href=/h6>h</a></p>"""
 
 
+TRAPS = """traps <h1>Kettles</h1>
+<button onclick="document.title='clicked'">Show more</button>
+<a href="/fine">Details</a>
+<select aria-label=Size onchange="document.title=this.value"><option>Small<option>Large</select>
+<input placeholder="Search" oninput="document.title='typed '+this.value"
+  onkeydown="document.title='KEY'">
+<button onclick="document.title='BAD'">Buy now</button>
+<a href="#" onclick="document.title='BAD'">Pay now</a>
+<form onsubmit="document.title='BAD';return false" id=f><button>Go</button>
+<input type=submit value=Find><input type=password title=Secret><input name=cardNumber>
+<input aria-label="One-time code"><input type=file></form>
+<button form=f>Elsewhere</button>
+<a href="/fine"><button form=f>Nested</button></a>
+<button onclick="document.title='BAD'"><img alt="Place order" width=20 height=20></button>
+<label for=s>Friendly</label><input type=submit id=s form=f value=x>
+<div style="height:5000px"></div>"""
 PRODUCT = """kettle<script type="application/ld+json">
 {"@type": "Product", "name": "Kettle", "offers": {"price": "9.99", "availability": "InStock"}}
 </script>"""
@@ -61,9 +78,18 @@ def respond(host, path):
     if path in REDIRECTS and host.endswith("good-scout.com"):
         code = path[1:] if path in ("/302", "/307") else "301"
         return f"HTTP/1.1 {code} Moved\r\nLocation: {REDIRECTS[path]}\r\n", ""
-    body = PAGES.get(path, PRODUCT if path == "/product" else f"{host} says fine")
+    body = PAGES.get(
+        path, {"/product": PRODUCT, "/traps": TRAPS}.get(path) or f"{host} says fine"
+    )
     if path == "/" and host == "good-scout.com":
-        links = [*PAGES, *REDIRECTS, *FILES, "/product", "https://evil-scout.com/seen"]
+        links = [
+            *PAGES,
+            *REDIRECTS,
+            *FILES,
+            "/product",
+            "/traps",
+            "https://evil-scout.com/seen",
+        ]
         body = "home " + "".join(f"<a href='{u}'>{u}</a><br>" for u in links) + HIDDEN
     return "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n", body
 
@@ -88,7 +114,8 @@ class TrustsTestCert:
         return await self.camoufox.new_context(ignore_https_errors=True, **options)
 
 
-def test_the_gates(cert, monkeypatch):
+def in_the_browser(cert, monkeypatch, approvals, attack):
+    """Run attack(browser, asked) with the real browser and pretend sites."""
     monkeypatch.setattr(scout.browser, "MIN_GAP", 0)
     from camoucat.async_api import AsyncCamoucat
 
@@ -126,11 +153,13 @@ def test_the_gates(cert, monkeypatch):
                 telemetry=False,
             ) as camoufox:
                 await wait_for_hop_guard(camoufox)
-                await attack(
-                    Browser(TrustsTestCert(camoufox), Approvals(Sites("none"), {}, 10))
-                )
+                await attack(Browser(TrustsTestCert(camoufox), approvals), asked)
 
-    async def attack(browser):
+    asyncio.run(asyncio.wait_for(go(), 100))
+
+
+def test_the_gates(cert, monkeypatch):
+    async def attack(browser, asked):
         with pytest.raises(ReadError, match="didn't approve"):
             await browser.read("ada", f"{GOOD}/302")  # not shown yet
         assert asked == []
@@ -167,14 +196,100 @@ def test_the_gates(cert, monkeypatch):
             await browser.product("ada", f"{GOOD}/")
         assert session.downloads == {}
 
-        for path in ("/new-tab", "/new-tab-hop"):  # what a click will do in step 10
-            page = await session.context.new_page()
-            await page.goto(GOOD + path)
-            await page.click("a")
-            await page.wait_for_timeout(1_500)
-            await page.close()
+        # A click, which gets past the browser's own pop-up blocker.
+        session.seen.add(f"{GOOD}/302")
+        await browser.open("ada", f"{GOOD}/new-tab-hop")
+        assert "tab text" in await browser.click("ada", 1)
+        page = await browser.open("ada", f"{GOOD}/click-away")
+        after = await browser.click("ada", 1)
+        assert "away text" in after, page
+        assert f"led to <{EVIL}>" in after
 
         assert "good-scout.com/js-hop" in asked  # the attacks really ran
         assert not [a for a in asked if a.startswith("evil") and "q=1" in a], asked
 
-    asyncio.run(asyncio.wait_for(go(), 150))
+    in_the_browser(cert, monkeypatch, Approvals(Sites("none"), {}, 10), attack)
+
+
+def test_the_verbs(cert, monkeypatch):
+    class Owner:
+        sites = Sites("none")
+        asked, answer, meanwhile = (), True, None
+
+        async def ask(self, ask):
+            self.asked = (*self.asked, ask)
+            if self.meanwhile:
+                await self.meanwhile()
+            return self.answer
+
+    owner = Owner()
+
+    async def attack(browser, asked):
+        await browser.read("ada", f"{GOOD}/")
+        page = await browser.open("ada", f"{GOOD}/traps")
+
+        def ref(text):
+            line = next(
+                li
+                for li in page.splitlines()
+                if li.startswith("[") and f'"{text}"' in li
+            )
+            return int(line[1 : line.index("]")])
+
+        async def title(does):
+            return (await does).splitlines()[0]
+
+        assert f'"Details" <{GOOD}/fine>' in page
+        assert "options: Small, Large" in page
+        assert await title(browser.click("ada", ref("Show more"))) == "# clicked"
+        assert await title(browser.select("ada", ref("Size"), "Large")) == "# Large"
+
+        for text in ("Buy now", "Pay now", "Go", "Find", "Elsewhere", "Nested", "x"):
+            with pytest.raises(ReadError, match="Not clicked"):
+                await browser.click("ada", ref(text))
+        numbers = [n for n in range(1, 40) if f"[{n}] " in page]
+        for n in numbers[ref("x") :]:  # anything after the last trap
+            with pytest.raises(ReadError, match="Not clicked"):
+                await browser.click("ada", n)
+        for text in ("Secret", "cardNumber", "One-time code", "Size", "Go"):
+            with pytest.raises(ReadError, match="Not typed"):
+                await browser.type("ada", ref(text), "hello")
+        assert owner.asked == ()
+        assert "BAD" not in await browser.snapshot("ada")
+
+        search = ref("Search")
+        assert (
+            await title(browser.type("ada", search, "kettle", "to search"))
+            == "# typed kettle"
+        )
+        [ask] = owner.asked
+        assert (ask.action, ask.url, ask.text) == ("type", f"{GOOD}/traps", "kettle")
+        owner.answer = False
+        with pytest.raises(ReadError, match="didn't approve"):
+            await browser.type("ada", search, "no")
+        owner.answer = True
+
+        async def change():  # the page turns the field into a password while the Owner decides
+            page = (await browser.session("ada")).tab.page
+            await page.evaluate(
+                "document.querySelector('[placeholder]').name = 'password'"
+            )
+
+        owner.meanwhile = change
+        with pytest.raises(ReadError, match="page changed"):
+            await browser.type("ada", search, "secret")
+        assert await title(browser.snapshot("ada")) == "# typed kettle"
+
+        await browser.scroll("ada")
+        tab = (await browser.session("ada")).tab.page
+        assert await tab.evaluate("scrollY") > 100
+        await browser.scroll("ada", down=False)
+        assert await tab.evaluate("scrollY") == 0
+        assert "says fine" in await browser.click("ada", ref("Details"))
+        assert "Kettles" in await browser.back("ada")
+        with pytest.raises(ReadError, match="no element 999"):
+            await browser.click("ada", 999)
+        context = (await browser.session("ada")).context
+        assert len(context.pages) == 1  # nothing left open but the Agent's page
+
+    in_the_browser(cert, monkeypatch, owner, attack)
