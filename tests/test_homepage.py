@@ -52,6 +52,8 @@ def test_homepages(url):
         "https://www.jamie.github.io/",
         "https://www.github.io/",
         "https://x.blogspot.com/",
+        "https://user.compute.estate/",  # private wildcard: *.compute.estate
+        "https://www.user.compute.estate/",
         # not a public host
         "https://192.0.2.1/",
         "https://3221225985/",

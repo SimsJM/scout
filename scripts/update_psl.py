@@ -1,4 +1,5 @@
 """Download the latest Public Suffix List into src/scout/. Run now and then, then run the tests.
+It needs the current list to start: if that's ever lost, restore it from git first.
 
 uv run python scripts/update_psl.py
 """
@@ -16,6 +17,9 @@ OUT = (
 
 def main() -> None:
     with urllib.request.urlopen(URL, timeout=30) as response:
+        # A redirect could lead to plain HTTP or another host.
+        if response.geturl() != URL:
+            raise SystemExit(f"Redirected to {response.geturl()}. Kept the old list.")
         data = response.read()
     rules = parse_psl(data.decode("utf-8"))
     private = sum(rules.values())
