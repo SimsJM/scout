@@ -12,7 +12,7 @@ pr=${1:?usage: scripts/review.sh <PR number>}
 [[ $pr =~ ^[0-9]+$ ]] || { echo "Not a PR number: $pr" >&2; exit 1; }
 if [ -z "${OLLAMA_HOST:-}" ] && [ -f .env ]; then . ./.env; fi
 : "${OLLAMA_HOST:?set OLLAMA_HOST in the environment or .env}"
-model=gpt-oss:120b-cloud
+model=kimi-k3:cloud
 
 git fetch -q origin main "pull/$pr/head"
 head=$(git ls-remote origin "refs/pull/$pr/head" | cut -f1)
