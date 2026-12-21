@@ -79,17 +79,9 @@ A self-hosted, open-source (MIT) browsing server that lets an AI **Agent** searc
 
 `is_homepage(url) -> bool`. True only if: the scheme is http or https; the host is a registrable domain or `www.` + it (no other subdomain); the path is empty or `/`; there's no query (not even a bare `?`), fragment, port or userinfo; the host isn't an IP, `localhost`, a single label, a public suffix, or under a private public suffix (`*.github.io`). Lower-case, strip a trailing dot, convert to punycode (IDNA) first. It never raises: anything unclear returns False. Uses the vendored Public Suffix List (private section included) with a small lookup in the standard library, no tldextract. Tests must cover `https://argos.co.uk` (True), `HTTPS://WWW.Argos.CO.UK/` (True), `https://bücher.de/` (True), `shop.argos.co.uk`, `www.www.argos.co.uk`, `co.uk`, `jamie.github.io`, `?q=x`, a bare `?`, `#top`, `:8443`, `user:pw@`, IPv4, `[::1]`, `localhost`, `intranet`, `ftp:`, `javascript:`, no scheme, `""`, garbage and very long strings (all False).
 
-## ADRs to write in session 1 (`docs/adr/`)
-
-- 0001: Gates in Scout's code, not the Agent's prompt; no code execution (D2).
-- 0002: The provenance rule instead of allowlists (D7).
-- 0003: Approvals outside the Agent: channels and the Approver; the in-agent channel isn't a safeguard (D8).
-- 0004: Minimum dependencies; the PSL vendored; page text from the rendered page (D13).
-
 ## Out of scope
 
 - Scheduled features such as price watches (later, and they'll obey robots.txt).
-
 - Any agent code in this repo (D15).
 - CAPTCHA solving, residential proxy pools, cloud browsers.
 - Signing in to Amazon. Saved cards in any shop account.

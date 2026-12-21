@@ -4,7 +4,7 @@
 
 <h1 align="center">Scout</h1>
 
-<p align="center"><strong>Your agent browses the web. The gates are in code, not the prompt.</strong></p>
+<p align="center"><strong>Lets your AI agent browse the web, and asks you before anything risky.</strong></p>
 
 <p align="center">
   <a href="https://github.com/SimsJM/scout/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/SimsJM/scout/actions/workflows/ci.yml/badge.svg"></a>
@@ -27,10 +27,10 @@ Scout is a self-hosted browsing server that will let an AI **Agent** search, rea
 
 ## Planned features
 
-- **Any site, no allowlist.** The Agent opens search results, links on pages it has read, and homepages freely. Any other URL needs an **Approval** from the Owner, which stops data leaking out inside a made-up URL.
-- **Approvals the Agent can't answer.** They go to the Owner's Telegram or Slack, or to an outside **Approver**. No answer counts as no.
-- **No code execution.** The Agent gets a small set of tools, and Scout refuses pay buttons, passwords and card fields.
-- **One person's pace.** Scout uses a real browser on the Owner's own connection, with no proxy pools and no CAPTCHA solving. The [block test](bench/README.md) shows why it defaults to Camoufox.
+- The Agent can visit any site. It opens search results, links on pages it has read, and homepages freely. Any other URL needs an **Approval** from the Owner, because a made-up URL is an easy way to smuggle data out.
+- Approvals go to the Owner's Telegram or Slack, or to an outside **Approver**, where the Agent can't answer them. No answer counts as no.
+- The Agent gets a small set of tools and can't run code. Scout refuses pay buttons, passwords and card fields.
+- Scout uses a real browser on the Owner's own connection, at one person's pace, with no proxy pools or CAPTCHA solving. It defaults to Camoufox because of the [block test](bench/README.md).
 
 [Related work](docs/related-work.md) covers similar projects and how Scout differs.
 
@@ -66,7 +66,7 @@ Design docs: [plan](PLAN.md) · [glossary](GLOSSARY.md) · [decision records](do
 
 ## How Scout is built
 
-Scout is built with an AI coding agent (Claude Code), which writes the code and tests. I make the design decisions and merge every pull request myself, after two AI models from other families have reviewed it.
+Scout is built with an AI coding agent (Claude Code), which writes the code and tests. I make the design decisions and merge every pull request myself. Before I merge new code, two AI models from other families review it.
 
 ## Roadmap
 
