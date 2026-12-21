@@ -1,4 +1,5 @@
 import asyncio
+import logging
 
 import pytest
 from playwright.async_api import Error as PlaywrightError
@@ -55,11 +56,13 @@ class Page:
 class Camoufox:
     def __init__(self, page=None):
         self.page = page
+        self.handlers = {}
 
     async def new_context(self, **options):
         await asyncio.sleep(0)
         context = type("Context", (), {})()
         context.new_page = self.new_page
+        context.on = self.handlers.setdefault
         return context
 
     async def new_page(self):
@@ -88,6 +91,14 @@ def test_read_returns_text_and_links(reloads):
         (
             Page(error=PlaywrightError("Page.goto: NS_ERROR_UNKNOWN_HOST\nlog")),
             "UNKNOWN_HOST$",
+        ),
+        (
+            Page(error=PlaywrightError("Page.goto: NS_ERROR_PROXY_FORBIDDEN")),
+            "public internet",
+        ),
+        (
+            Page(error=PlaywrightError("Page.goto: NS_ERROR_PROXY_BAD_GATEWAY")),
+            "no site",
         ),
     ],
 )
@@ -142,6 +153,15 @@ def test_a_crashed_browser_is_a_read_error():
 
     with pytest.raises(ReadError, match="Target closed"):
         asyncio.run(Browser(Crashed()).read("ada", URL))
+
+
+def test_every_request_is_logged_with_its_full_url(caplog):
+    caplog.set_level(logging.INFO, "scout")
+    camoufox = Camoufox()
+    asyncio.run(Browser(camoufox).session("ada"))
+    for url in ("https://evil.com/?q=secret", "data:text/plain,x"):
+        camoufox.handlers["request"](type("Request", (), {"url": url}))
+    assert caplog.messages == ["request agent=ada url=https://evil.com/?q=secret"]
 
 
 def test_only_a_few_pages_open_at_once():

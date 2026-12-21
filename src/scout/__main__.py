@@ -8,17 +8,26 @@ import sys
 import uvicorn
 from camoucat.async_api import AsyncCamoucat
 
-from scout.browser import Browser
+from scout.browser import PROXY_ONLY, Browser
 from scout.config import Config, ConfigError, load
+from scout.egress import EgressProxy
 from scout.server import make_app
 
 
 async def serve(config: Config) -> None:
-    # Camoufox reports anonymous bot-check counts to its makers unless told not to, and those
-    # reports wouldn't go through Scout's egress proxy.
-    async with AsyncCamoucat(
-        headless=True, os="windows", locale="en-GB", telemetry=False
-    ) as camoufox:
+    async with (
+        EgressProxy() as proxy,
+        AsyncCamoucat(
+            headless=True,
+            os="windows",
+            locale="en-GB",
+            proxy={"server": f"http://127.0.0.1:{proxy.port_number}"},
+            firefox_user_prefs=PROXY_ONLY,
+            # Camoufox reports anonymous bot-check counts to its makers unless told not to, and
+            # those reports wouldn't go through the egress proxy.
+            telemetry=False,
+        ) as camoufox,
+    ):
         server = uvicorn.Server(
             uvicorn.Config(
                 make_app(config, Browser(camoufox)),
