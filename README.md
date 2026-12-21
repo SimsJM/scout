@@ -59,4 +59,4 @@ v0.1 is research (search and read), v0.2 is shopping up to the till, and v0.3 le
 
 ## Licence
 
-[MIT](LICENSE)
+[MIT](LICENSE). The vendored [Public Suffix List](https://publicsuffix.org) (`src/scout/public_suffix_list.dat`) is under the Mozilla Public License 2.0; `scripts/update_psl.py` updates it.
