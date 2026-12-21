@@ -51,7 +51,7 @@ Design docs: [plan](PLAN.md) · [glossary](GLOSSARY.md) · [related work](docs/r
 
 ## How Scout is built
 
-Scout is built with an AI coding agent (Claude Code), which writes the code and tests. I make the design decisions and merge every pull request myself, after a second AI model from a different family has reviewed it.
+Scout is built with an AI coding agent (Claude Code), which writes the code and tests. I make the design decisions and merge every pull request myself, after two AI models from other families have reviewed it.
 
 ## Roadmap
 

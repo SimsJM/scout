@@ -72,12 +72,15 @@ def test_homepages(url):
         "//argos.co.uk/",
         "https:argos.co.uk",
         "https:///argos.co.uk/",
+        "http\u017f://argos.co.uk/",  # a long s, which Unicode matching treats as an s
         # parsers disagree about these, so they're refused
         "https://argos.co.uk\\@evil.com/",
         "https://evil.com\\.argos.co.uk/",
         "https://argos.co.uk/\n",
         " https://argos.co.uk/",
         "https://ar\tgos.co.uk/",
+        "https://argos.co.uk\u00a0/",
+        "https://argos.co.uk\u2003/",
         "https://argos%2eco.uk/",
         "https://argos.co.uk../",
         "https://.argos.co.uk/",

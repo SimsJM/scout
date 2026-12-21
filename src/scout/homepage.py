@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 # Only a scheme, a host and an optional "/". A query, fragment, port or userinfo can't match.
-_URL = re.compile(r"https?://([^/?#@:\\\s]+)/?", re.IGNORECASE)
+_URL = re.compile(r"https?://([^/?#@:\\\s]+)/?", re.IGNORECASE | re.ASCII)
 _LABEL = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 
 
