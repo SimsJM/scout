@@ -14,8 +14,12 @@ from urllib.parse import urlsplit
 
 log = logging.getLogger("scout.egress")
 
-# IPv6 ranges that carry an IPv4 address inside, which could be a private one.
-_CARRIERS = [ipaddress.ip_network(n) for n in ("::/96", "64:ff9b::/96", "2002::/16")]
+_INTERNET_V6 = ipaddress.ip_network(
+    "2000::/3"
+)  # the only block given out for public use
+_6TO4 = ipaddress.ip_network(
+    "2002::/16"
+)  # carries an IPv4 address inside, maybe a private one
 
 
 def is_public(ip: str) -> bool:
@@ -23,7 +27,7 @@ def is_public(ip: str) -> bool:
         address = ipaddress.ip_address(ip)
     except ValueError:
         return False
-    if address.version == 6 and any(address in network for network in _CARRIERS):
+    if address.version == 6 and (address not in _INTERNET_V6 or address in _6TO4):
         return False
     return address.is_global and not address.is_multicast
 
@@ -59,12 +63,14 @@ class EgressProxy:
         try:
             try:
                 async with asyncio.timeout(60):
-                    method, host, port, first = await _request(reader)
+                    method, host, port, first, length = await _request(reader)
                     site, out = await self._open(host, port)
                 if method == "CONNECT":
                     writer.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                    sending = _copy(reader, out)
                 else:
                     out.write(first)
+                    sending = _send_body(reader, out, length)
             except _Refused as e:
                 body = f"Scout: {e}\n".encode()
                 head = f"HTTP/1.1 {e.status}\r\nContent-Type: text/plain\r\nConnection: close\r\n"
@@ -73,7 +79,17 @@ class EgressProxy:
                 )
                 await writer.drain()
                 return
-            await asyncio.gather(_copy(reader, out), _copy(site, writer))
+            # Either side leaving ends it, or a silent site could hold connections open for ever.
+            tasks = [
+                asyncio.create_task(sending),
+                asyncio.create_task(_copy(site, writer)),
+            ]
+            try:
+                await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
         except (OSError, TimeoutError):
             pass  # either side hung up
         finally:
@@ -105,13 +121,13 @@ class EgressProxy:
 
 
 async def _request(reader):
-    """Read one request's head. Returns its method, host and port, and the head to send on."""
+    """Read one request's head. Returns its method, host, port, head to send on and body length."""
     try:
         head = (await reader.readuntil(b"\r\n\r\n")).decode("latin-1")
         request, *headers = head[:-4].split("\r\n")
         method, target, version = request.split(" ")
         url = urlsplit(f"//{target}" if method == "CONNECT" else target)
-        port = url.port if method == "CONNECT" else url.port or 80
+        port = 80 if url.port is None and method != "CONNECT" else url.port
         if (
             not url.hostname
             or not port
@@ -120,20 +136,43 @@ async def _request(reader):
             raise ValueError(target)
         if not url.hostname.isprintable():
             raise ValueError(target)
+        fields = [h.partition(":") for h in headers]
+        lengths = [
+            value.strip()
+            for name, _, value in fields
+            if name.lower() == "content-length"
+        ]
+        if len(lengths) > 1 or not all(n.isdigit() for n in lengths):
+            raise ValueError("Content-Length")
+        if any(name.strip().lower() == "transfer-encoding" for name, *_ in fields):
+            raise ValueError("Transfer-Encoding")  # browsers send a length instead
+        length = int(lengths[0]) if lengths else 0
     except (ValueError, asyncio.IncompleteReadError, asyncio.LimitOverrunError) as e:
         raise _Refused("400 Bad Request", "that isn't a request it understands.") from e
-    # Close after each request, so a second one can't ride along unchecked.
     keep = [h for h in headers if not h.lower().startswith(("connection:", "proxy-"))]
     path = (url.path or "/") + (f"?{url.query}" if url.query else "")
     first = "\r\n".join(
         [f"{method} {path} {version}", *keep, "Connection: close", "", ""]
     )
-    return method, url.hostname, port, first.encode("latin-1")
+    return method, url.hostname, port, first.encode("latin-1"), length
 
 
 async def _copy(reader, writer):
     while data := await reader.read(65536):
         writer.write(data)
-        await writer.drain()
-    if writer.can_write_eof():
-        writer.write_eof()
+        async with asyncio.timeout(60):
+            await writer.drain()
+
+
+async def _send_body(reader, writer, length):
+    """Send on one request's body, then stop at whatever the browser does next.
+
+    The browser reuses a connection for other sites, so anything more must not reach this one.
+    Hanging up makes the browser ask again on a new connection, which is checked.
+    """
+    while length and (data := await reader.read(min(length, 65536))):
+        length -= len(data)
+        writer.write(data)
+        async with asyncio.timeout(60):
+            await writer.drain()
+    await reader.read(1)

@@ -58,6 +58,8 @@ uv run --env-file .env python -m scout                 # https://localhost:8443/
 
 Scout logs the full URL of every request its browser makes, so treat the log as private.
 
+Scout blocks private addresses, but it can't tell your own public ones from anyone else's. If devices on your network have public IPv6 addresses, or your router forwards ports to them, block those in the firewall of the machine Scout runs on.
+
 CI runs the lint checks, the unit tests and a gitleaks scan on every pull request and every push to `main`.
 
 Design docs: [plan](PLAN.md) · [glossary](GLOSSARY.md) · [decision records](docs/adr/) · [related work](docs/related-work.md) · [changelog](CHANGELOG.md).

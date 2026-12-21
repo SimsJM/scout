@@ -39,6 +39,8 @@ def test_public_addresses(ip):
         "::127.0.0.1",
         "64:ff9b::10.0.0.1",
         "64:ff9b:1::1",
+        "fec0::1",  # site-local: retired, but still private
+        "5f00::1",
         "2002:0a00:0001::1",
         "not an address",
     ],
@@ -74,7 +76,6 @@ async def ask(proxy, request, then=b""):
         if then:
             assert b"200" in await reader.readuntil(b"\r\n\r\n")
             writer.write(then)
-        writer.write_eof()
         answer = await asyncio.wait_for(reader.read(), 5)
         writer.close()
         return answer
@@ -87,7 +88,7 @@ def with_site(go):
         seen = []
 
         async def site(reader, writer):
-            seen.append(await reader.read())
+            seen.append(await reader.readuntil(b"!"))
             writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello")
             await writer.drain()
             writer.close()
@@ -105,10 +106,10 @@ def test_https_goes_through_a_tunnel_to_the_checked_address(caplog):
     async def go(port, seen):
         proxy = Proxy([PUBLIC], port=port)
         answer = await ask(
-            proxy, b"CONNECT argos.co.uk:443 HTTP/1.1\r\n\r\n", then=b"secret"
+            proxy, b"CONNECT argos.co.uk:443 HTTP/1.1\r\n\r\n", then=b"secret!"
         )
         assert answer.endswith(b"hello")
-        assert seen == [b"secret"]
+        assert seen == [b"secret!"]
         assert proxy.connected == [(PUBLIC, 443)]
 
     with_site(go)
@@ -121,7 +122,7 @@ def test_plain_http_is_forwarded_as_the_site_expects():
         request = (
             b"POST http://argos.co.uk/a?b=1 HTTP/1.1\r\nHost: argos.co.uk\r\n"
             b"Proxy-Connection: keep-alive\r\nConnection: keep-alive\r\n"
-            b"Content-Length: 4\r\n\r\nbody"
+            b"Content-Length: 5\r\n\r\nbody!"
         )
         assert (await ask(proxy, request)).endswith(b"hello")
         assert proxy.connected == [(PUBLIC, 80)]
@@ -130,10 +131,10 @@ def test_plain_http_is_forwarded_as_the_site_expects():
         assert lines[0] == b"POST /a?b=1 HTTP/1.1"
         assert set(lines[1:]) == {
             b"Host: argos.co.uk",
-            b"Content-Length: 4",
+            b"Content-Length: 5",
             b"Connection: close",  # one request each, so every request is checked
         }
-        assert body == b"body"
+        assert body == b"body!"
 
     with_site(go)
 
@@ -160,11 +161,72 @@ def test_dns_rebinding_cannot_swap_the_address():
     async def go(port, seen):
         # A second lookup would get the private address. There must not be one.
         proxy = Proxy([PUBLIC], ["10.0.0.1"], port=port)
-        await ask(proxy, b"CONNECT rebind.com:443 HTTP/1.1\r\n\r\n", then=b"x")
+        await ask(proxy, b"CONNECT rebind.com:443 HTTP/1.1\r\n\r\n", then=b"x!")
         assert proxy.lookups == ["rebind.com"]
         assert proxy.connected == [(PUBLIC, 443)]
 
     with_site(go)
+
+
+def test_a_second_request_never_reaches_the_first_site():
+    """A site can hold its connection open, and the browser then reuses it for other sites."""
+
+    async def main():
+        got = bytearray()
+
+        async def evil(reader, writer):
+            writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi")
+            while data := await reader.read(65536):
+                got.extend(data)
+            writer.close()
+
+        server = await asyncio.start_server(evil, "127.0.0.1", 0)
+        async with (
+            server,
+            Proxy([PUBLIC], port=server.sockets[0].getsockname()[1]) as proxy,
+        ):
+            reader, writer = await asyncio.open_connection(
+                "127.0.0.1", proxy.port_number
+            )
+            writer.write(b"GET http://evil.com/ HTTP/1.1\r\n\r\n")
+            await reader.readuntil(b"hi")
+            writer.write(b"GET http://bank.com/?q=secret HTTP/1.1\r\n\r\n")
+            with contextlib.suppress(ConnectionError):
+                assert (
+                    await asyncio.wait_for(reader.read(), 2) == b""
+                )  # so the browser retries
+            writer.close()
+        assert b"GET / " in got
+        assert b"secret" not in got
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("request_", [b"CONNECT a.com:443", b"GET http://a.com/"])
+def test_a_silent_site_is_dropped_when_the_browser_leaves(request_):
+    async def main():
+        done = asyncio.Event()
+
+        async def silent(reader, writer):
+            await done.wait()
+            writer.close()
+
+        server = await asyncio.start_server(silent, "127.0.0.1", 0)
+        async with (
+            server,
+            Proxy([PUBLIC], port=server.sockets[0].getsockname()[1]) as proxy,
+        ):
+            _, writer = await asyncio.open_connection("127.0.0.1", proxy.port_number)
+            writer.write(request_ + b" HTTP/1.1\r\n\r\n")
+            await asyncio.sleep(0.05)
+            assert proxy.connected
+            writer.close()
+            await asyncio.sleep(0.05)
+            left = [t for t in asyncio.all_tasks() if "_handle" in repr(t.get_coro())]
+            done.set()
+        assert left == []
+
+    asyncio.run(main())
 
 
 def test_every_checked_address_is_tried():
@@ -182,6 +244,10 @@ def test_every_checked_address_is_tried():
         b"CONNECT evil.com:99999 HTTP/1.1\r\n\r\n",
         b"CONNECT :443 HTTP/1.1\r\n\r\n",
         b"GET /no-host HTTP/1.1\r\n\r\n",
+        b"GET http://evil.com:0/ HTTP/1.1\r\n\r\n",
+        b"POST http://evil.com/ HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n",
+        b"POST http://evil.com/ HTTP/1.1\r\nContent-Length: -1\r\n\r\n",
+        b"POST http://evil.com/ HTTP/1.1\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\n",
         b"GET ftp://evil.com/ HTTP/1.1\r\n\r\n",
         b"GET https://evil.com/ HTTP/1.1\r\n\r\n",
         b"nonsense\r\n\r\n",
