@@ -47,7 +47,7 @@ uv run ruff check . && uv run ruff format --check .
 
 CI runs the lint checks, the unit tests and a gitleaks scan on every pull request and every push to `main`.
 
-Design docs: [plan](PLAN.md) · [glossary](GLOSSARY.md) · [related work](docs/related-work.md).
+Design docs: [plan](PLAN.md) · [glossary](GLOSSARY.md) · [decision records](docs/adr/) · [related work](docs/related-work.md) · [changelog](CHANGELOG.md).
 
 ## How Scout is built
 

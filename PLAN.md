@@ -71,7 +71,7 @@ A self-hosted, open-source (MIT) browsing server that lets an AI **Agent** searc
 9. `product` (JSON-LD via `json`) and PDFs in `read`; the per-site pace limit.
 10. Browse verbs with numbered refs; refuse pay/submit buttons and sensitive fields; an Approval on every `type`.
 11. `bench/injection/`: 8 pages on GitHub Pages, plus the scripted hijacked agent with canaries. `bench/blocktest.py` summary.
-12. Docs for strangers: README (fence guidance, stance, known clients), `SECURITY.md`, `docs/threat-model.md`, `scout.example.toml`, and an image pinned by digest. ADRs 0001–0004.
+12. Docs for strangers: README (fence guidance, stance, known clients), `SECURITY.md`, `docs/threat-model.md`, `scout.example.toml`, and an image pinned by digest. (ADRs 0001–0004 are done.)
 13. Deploy for Ada (private, outside this repo): container, host firewall, Quartermaster Approver endpoint (Quartermaster ADR-012), Ada's ADR-015, switch off Hermes `web_search`, rewrite Ada's research skill. Then run the v0.1 checks.
 14. v0.1.1: the Slack channel (Socket Mode).
 
