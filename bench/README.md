@@ -24,3 +24,15 @@ python bench/table.py out/run.jsonl            # one line per site
 ```
 
 The script saves screenshots next to its output. Never commit them.
+
+## In Docker
+
+Camoufox headless in the image from `bench/Dockerfile`, on an Apple silicon Mac, 2026-12-21: **28/29**. The sites were split across four containers, one load each. Every screenshot was checked by eye: the script marked Etsy `BLOCKED` and Next `THIN`, but both showed the real page. Only Amazon failed (an error page).
+
+Camoufox was renamed Camoucat in December 2026, so the image installs `camoucat`.
+
+```
+docker build -t scout-spike bench
+docker run --name bt --init --shm-size=1g scout-spike D run.jsonl
+docker cp bt:/home/pwuser/run.jsonl out/
+```
