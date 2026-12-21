@@ -1,0 +1,15 @@
+# Related work, and how Scout differs
+
+Checked 2026-12-21. Several people started building guarded browsers for AI agents in late 2026. None is established yet; each is a single-author project. Scout is a separate build, not a fork: the core ideas differ. We credit the ideas we borrow.
+
+| Project | What it is | Where Scout differs |
+|---|---|---|
+| [guarded-browser-mcp](https://github.com/mickadoua/guarded-browser-mcp) (Python, MIT, Oct 2026) | Self-hosted Chromium over MCP. The server enforces its rules: a separate final-action tool for pay/submit/order, refuses password, card, IBAN and one-time-code fields, blocks the local network, one isolated session per token, live takeover through KasmVNC. | Its main control is **site allowlists/denylists**. Scout lets the Agent visit any site, but only **URLs it has been shown** (search results, links on pages it read) open without an Owner tap: the **provenance rule**, which stops data leaking out inside a URL. Scout adds search, reading and structured product data, and defaults to Camoufox (27/29 UK sites reached in our test, against 21/29 for headed Chromium). **Borrowed with credit:** the separate final-action tool and refusing sensitive fields. Its KasmVNC takeover is a candidate for Scout's takeover. |
+| [Open Shopping Agent](https://github.com/browsa-io/open-shopping-agent) (TypeScript, MIT, Nov 2026) | A complete shopping app with an MCP mode: compares US stores, fills carts, stops at review until you approve the total. Optional paid cloud browsers for stores that block bots. | It's an app; Scout is a building block any agent can use. Scout targets UK retail, runs only on the Owner's own home connection (no cloud browsers, no proxy pools), and keeps personal details (address, card) out of the Agent entirely: they're filled from a separate store after an Owner tap. |
+| [browsermcp.ai](https://github.com/NETWORK101/browsermcp.ai) and similar | Read-focused browser servers with domain policy, marking page text as untrusted content. | They cover reading only. Marking text as untrusted reduces injection risk but doesn't remove it, so Scout's gates limit what the Agent can **do**, whatever it reads. |
+| MCP firewalls ([mcpguard](https://github.com/mcpguarddotonline/mcpguard), [Octelium](https://octelium.com/solutions/open-source-mcp-gateway)) | General gateways that scan MCP traffic for injections and secrets. | Detection is weak against new attacks (one scanner reports 4.7% recall on unseen injections). Scout doesn't try to detect bad text; it removes the actions bad text could trigger. |
+| Hermes Agent's built-in browser | Full browser automation inside the agent, including running model-written code. | Rules there are prompt instructions, and the browser can run code the model writes. Scout keeps the browser on a separate fenced machine, with no code execution, and puts the rules in the server. |
+
+## Scout's position in one line
+
+Any site, at one person's pace, from their own home line: the Agent may read anything it's shown, but can't open an unseen URL, submit, pay, or see personal details without the Owner.

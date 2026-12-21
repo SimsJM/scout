@@ -1,0 +1,13 @@
+[extend]
+useDefault = true
+
+# Homelab details never belong in this repo (PLAN.md, D5).
+[[rules]]
+id = "homelab-address"
+description = "Private 192.168 address"
+regex = '''192\.168\.\d{1,3}\.\d{1,3}'''
+
+[[rules]]
+id = "container-number"
+description = "Homelab container number"
+regex = '''\bCT ?\d{3}\b'''

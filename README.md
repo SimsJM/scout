@@ -1,0 +1,62 @@
+<p align="center">
+  <img src="docs/img/logo.svg" alt="" width="72" height="72">
+</p>
+
+<h1 align="center">Scout</h1>
+
+<p align="center"><strong>Your agent browses the web. The gates are in code, not the prompt.</strong></p>
+
+<p align="center">
+  <a href="https://github.com/SimsJM/scout/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/SimsJM/scout/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-blue"></a>
+  <img alt="Python 3.13+" src="https://img.shields.io/badge/python-3.13%2B-blue">
+  <img alt="Status: work in progress" src="https://img.shields.io/badge/status-work_in_progress-orange">
+</p>
+
+Scout is a self-hosted browsing server that will let an AI **Agent** search, read and use the web for one person, the **Owner**. The Agent may read anything it's shown, but it can't open an unseen URL, submit, pay, or see personal details without the Owner.
+
+**Status: work in progress.** There's nothing to run yet. [PLAN.md](PLAN.md) has the design, the decisions behind it and the build order.
+
+## Contents
+
+- [Planned features](#planned-features)
+- [Development](#development)
+- [How Scout is built](#how-scout-is-built)
+- [Roadmap](#roadmap)
+- [Licence](#licence)
+
+## Planned features
+
+- **Any site, no allowlist.** The Agent opens search results, links on pages it has read, and homepages freely. Any other URL needs an **Approval** from the Owner, which stops data leaking out inside a made-up URL.
+- **Approvals the Agent can't answer.** They go to the Owner's Telegram or Slack, or to an outside **Approver**. No answer counts as no.
+- **No code execution.** The Agent gets a small set of tools, and Scout refuses pay buttons, passwords and card fields.
+- **One person's pace.** Scout uses a real browser on the Owner's own connection, with no proxy pools and no CAPTCHA solving. The [block test](bench/README.md) shows why it defaults to Camoufox.
+
+[Related work](docs/related-work.md) covers similar projects and how Scout differs.
+
+## Development
+
+You need [uv](https://docs.astral.sh/uv/) and [gitleaks](https://github.com/gitleaks/gitleaks).
+
+```bash
+uv sync
+git config core.hooksPath .githooks                    # scan each commit for secrets
+uv run pytest                                          # unit tests
+uv run ruff check . && uv run ruff format --check .
+```
+
+CI runs the lint checks, the unit tests and a gitleaks scan on every pull request and every push to `main`.
+
+Design docs: [plan](PLAN.md) · [glossary](GLOSSARY.md) · [related work](docs/related-work.md).
+
+## How Scout is built
+
+Scout is built with an AI coding agent (Claude Code), which writes the code and tests. I make the design decisions and merge every pull request myself, after a second AI model from a different family has reviewed it.
+
+## Roadmap
+
+v0.1 is research (search and read), v0.2 is shopping up to the till, and v0.3 lets the Owner take over the browser. See [PLAN.md](PLAN.md#milestones-and-done-when).
+
+## Licence
+
+[MIT](LICENSE)
