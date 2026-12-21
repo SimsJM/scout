@@ -6,6 +6,6 @@ Scout uses the provenance rule instead. A URL opens without an Approval only if 
 
 This is why search is part of Scout: Scout has to see every URL the Agent was shown.
 
-**What it doesn't stop:** an Agent can still leak a little through *which* Seen URL it opens. The real defence against that is keeping secrets away from the Agent. Always allowing a site means that site may receive anything.
+An Agent can still leak a little through *which* Seen URL it opens. The defence against that is keeping secrets away from the Agent. Always allowing a site means that site may receive anything.
 
 PLAN.md: D6, D7.
