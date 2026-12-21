@@ -5,8 +5,11 @@ import asyncio
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
+from scout.homepage import is_homepage, same_site
+
 MAX_TEXT = 50_000
 MAX_LINKS = 200
+MAX_PAGES = 4  # open at once, across all Agents
 
 # Runs Scout's own fixed code in the page. The Agent can never supply any.
 _EXTRACT = """([maxText, maxLinks]) => {
@@ -22,7 +25,8 @@ _EXTRACT = """([maxText, maxLinks]) => {
       links.push([text, a.href]);
   }
   const text = root ? root.innerText : '';
-  return {text: text.slice(0, maxText), cut: text.length > maxText, links};
+  return {url: location.href, title: document.title, text: text.slice(0, maxText),
+          cut: text.length > maxText, links};
 }"""
 
 
@@ -34,12 +38,11 @@ class ReadError(Exception):
 
 
 class Browser:
-    # shortcut: if Camoufox crashes, every read fails until Scout restarts. Relaunch it here if
-    # that happens in practice.
     def __init__(self, camoufox):
         self._camoufox = camoufox
         self._sessions = {}
         self._lock = asyncio.Lock()
+        self._pages = asyncio.Semaphore(MAX_PAGES)
 
     async def session(self, agent: str):
         async with self._lock:  # two first calls at once must not make two sessions
@@ -50,23 +53,35 @@ class Browser:
             return self._sessions[agent]
 
     async def read(self, agent: str, url: str) -> str:
-        page = await (await self.session(agent)).new_page()
         try:
-            await page.goto(url, wait_until="domcontentloaded", timeout=45_000)
-            if not await _settled(page):
-                await page.reload(wait_until="domcontentloaded", timeout=45_000)
-                if not await _settled(page):
-                    raise ReadError(
-                        "Not read: the page stayed blank. The site may be blocking Scout."
-                    )
-            found = await page.evaluate(_EXTRACT, [MAX_TEXT, MAX_LINKS])
-            return to_markdown(await page.title(), page.url, found)
+            async with self._pages:
+                page = await (await self.session(agent)).new_page()
+                try:
+                    return await _read(page, url)
+                finally:
+                    await page.close()
         except PlaywrightTimeout as e:
             raise ReadError("Not read: the page took too long to load.") from e
         except PlaywrightError as e:
             raise ReadError(f"Not read: {e.message.splitlines()[0]}") from e
-        finally:
-            await page.close()
+
+
+async def _read(page, url: str) -> str:
+    await page.goto(url, wait_until="domcontentloaded", timeout=45_000)
+    if not await _settled(page):
+        await page.reload(wait_until="domcontentloaded", timeout=45_000)
+        if not await _settled(page):
+            raise ReadError(
+                "Not read: the page stayed blank. The site may be blocking Scout."
+            )
+    found = await page.evaluate(_EXTRACT, [MAX_TEXT, MAX_LINKS])
+    # shortcut: this keeps the page from the Agent, but the browser has already visited it. The
+    # egress proxy (issue 5) and the provenance rule (issue 6) stop the visit itself.
+    if not same_site(url, found["url"]) and not is_homepage(found["url"]):
+        raise ReadError(
+            "Not read: the site redirected to a page that needs an Approval."
+        )
+    return to_markdown(found)
 
 
 async def _settled(page) -> bool:
@@ -78,15 +93,15 @@ async def _settled(page) -> bool:
     try:
         # Bot checks often show a blank page first, then reload into the real one.
         await page.wait_for_function(_HAS_TEXT, timeout=10_000)
-    except PlaywrightTimeout:
+    except PlaywrightError:  # still blank, or it reloaded itself mid-check
         return False
     await page.wait_for_timeout(1_000)
     return True
 
 
-def to_markdown(title: str, url: str, found: dict) -> str:
-    title = " ".join(title.split())[:200] or url
-    parts = [f"# {title}", url, found["text"].strip()]
+def to_markdown(found: dict) -> str:
+    title = " ".join(found["title"].split())[:200] or found["url"]
+    parts = [f"# {title}", found["url"], found["text"].strip()]
     if found["cut"]:
         parts.append(f"(Cut at {MAX_TEXT:,} characters.)")
     if found["links"]:

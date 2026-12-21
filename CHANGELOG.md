@@ -14,4 +14,5 @@ All notable changes to Scout are listed here. The format follows [Keep a Changel
 
 ### Security
 
+- `read` refuses a page if the site redirected to another site's page or to a private address, unless it's that site's homepage.
 - Camoufox's telemetry is turned off. It's on by default, and its reports wouldn't go through Scout's egress proxy.

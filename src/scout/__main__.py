@@ -19,7 +19,7 @@ async def serve(config: Config) -> None:
     async with AsyncCamoucat(
         headless=True, os="windows", locale="en-GB", telemetry=False
     ) as camoufox:
-        await uvicorn.Server(
+        server = uvicorn.Server(
             uvicorn.Config(
                 make_app(config, Browser(camoufox)),
                 host=config.listen,
@@ -28,7 +28,17 @@ async def serve(config: Config) -> None:
                 ssl_keyfile=config.key,
                 log_level="warning",
             )
-        ).serve()
+        )
+        crashed = False
+
+        def stop(*_):
+            nonlocal crashed
+            crashed = server.should_exit = True
+
+        camoufox.on("disconnected", stop)
+        await server.serve()
+        if crashed:
+            raise SystemExit("Scout stopped: the browser crashed.")
 
 
 def main() -> int:

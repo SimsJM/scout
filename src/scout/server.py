@@ -24,8 +24,7 @@ def make_app(config: Config, browser):
         "For now it opens only a site's homepage, such as https://example.com/."
     )
     async def read(url: str, ctx: Context) -> str:
-        # shortcut: homepages only, and redirects aren't checked, until the provenance rule and
-        # Approvals exist (issues 6 and 7).
+        # shortcut: homepages only, until the provenance rule and Approvals exist (issues 6 and 7).
         if not is_homepage(url):
             raise ToolError("Not opened: for now Scout opens only a site's homepage.")
         agent = ctx.request_context.request.state.agent

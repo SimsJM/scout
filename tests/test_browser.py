@@ -4,7 +4,7 @@ import pytest
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
-from scout.browser import Browser, ReadError, to_markdown
+from scout.browser import MAX_PAGES, Browser, ReadError, to_markdown
 
 URL = "https://argos.co.uk/"
 
@@ -12,10 +12,14 @@ URL = "https://argos.co.uk/"
 class Page:
     """A page whose text appears only after `reloads` reloads (None: never)."""
 
-    url = URL
-
-    def __init__(self, reloads=0, error=None):
-        self.reloads, self.error, self.loads, self.closed = reloads, error, 0, False
+    def __init__(self, reloads=0, error=None, lands_on=URL, blank=None):
+        self.reloads, self.error, self.lands_on, self.blank = (
+            reloads,
+            error,
+            lands_on,
+            blank,
+        )
+        self.loads, self.closed = 0, False
 
     async def goto(self, url, **options):
         if self.error:
@@ -29,16 +33,20 @@ class Page:
 
     async def wait_for_function(self, script, **options):
         if self.reloads is None or self.loads < self.reloads:
-            raise PlaywrightTimeout("blank")
+            raise self.blank or PlaywrightTimeout("blank")
 
     async def wait_for_timeout(self, ms):
         pass
 
     async def evaluate(self, script, limits):
-        return {"text": "Hello", "cut": False, "links": [["Sale", URL + "sale"]]}
-
-    async def title(self):
-        return "Argos"
+        links = [["Sale", URL + "sale"]]
+        return {
+            "url": self.lands_on,
+            "title": "Argos",
+            "text": "Hello",
+            "cut": False,
+            "links": links,
+        }
 
     async def close(self):
         self.closed = True
@@ -89,9 +97,81 @@ def test_a_failed_read_says_why(page, message):
     assert page.closed
 
 
+def test_a_page_that_reloads_itself_mid_check_is_tried_again():
+    page = Page(reloads=1, blank=PlaywrightError("Execution context was destroyed"))
+    assert "Hello" in read(page)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.argos.co.uk/",
+        "https://www.argos.co.uk/en-gb/?from=home",  # same site
+        "https://www.sainsburys.co.uk/",  # another site's homepage
+    ],
+)
+def test_redirects_that_are_allowed(url):
+    assert url in read(Page(lands_on=url))
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://192.0.2.1/admin",
+        "http://localhost/",
+        "http://router.local/",
+        "https://evil.com/?q=1",
+        "https://argos.co.uk.evil.com/",
+        "https://jamie.github.io/",
+        "about:blank",
+        "file:///etc/passwd",
+    ],
+)
+def test_a_redirect_to_anywhere_else_is_refused(url):
+    page = Page(lands_on=url)
+    with pytest.raises(ReadError, match="redirected") as e:
+        read(page)
+    assert "Hello" not in str(e.value)
+    assert page.closed
+
+
+def test_a_crashed_browser_is_a_read_error():
+    class Crashed(Camoufox):
+        async def new_page(self):
+            raise PlaywrightError("Target closed")
+
+    with pytest.raises(ReadError, match="Target closed"):
+        asyncio.run(Browser(Crashed()).read("ada", URL))
+
+
+def test_only_a_few_pages_open_at_once():
+    open_now, most = 0, 0
+
+    class Slow(Page):
+        async def goto(self, url, **options):
+            nonlocal open_now, most
+            open_now += 1
+            most = max(most, open_now)
+            await asyncio.sleep(0.01)
+            open_now -= 1
+
+    async def go():
+        browser = Browser(Camoufox(Slow()))
+        await asyncio.gather(*(browser.read("ada", URL) for _ in range(20)))
+
+    asyncio.run(go())
+    assert most == MAX_PAGES
+
+
 def test_page_text_cannot_break_out_of_a_link():
-    found = {"text": "x", "cut": True, "links": [["a](https://evil.com) [b", URL]]}
-    text = to_markdown("a\n# b", URL, found)
+    found = {
+        "url": URL,
+        "title": "a\n# b",
+        "text": "x",
+        "cut": True,
+        "links": [["a](https://evil.com) [b", URL]],
+    }
+    text = to_markdown(found)
     assert text.startswith("# a # b\n")
     assert f"- [a)(https://evil.com) (b](<{URL}>)" in text
     assert "Cut at" in text
