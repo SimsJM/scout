@@ -11,8 +11,8 @@ Scout is built for one Owner and a few Agents. It assumes that any web page may 
 | A misleading Approval message | It shows the full URL, the real spelling of lookalike sites, and the Agent's reason marked as the Agent's words. Hidden characters are made visible |
 | The Agent pays, orders or submits | `click` refuses submit buttons and anything whose label says something like pay, buy or confirm. If a button submits a form by script, Scout stops the form |
 | The Agent types a secret into a page | `type` needs an Approval showing the exact text, and refuses password, card and one-time-code fields |
-| A page reaches your router or another device | All browser traffic goes through Scout's egress proxy, which refuses private addresses. The firewall outside the container backs it up |
-| A hostile page breaks out of the browser | The container has no extra privileges, and the firewall keeps it off your network. It could still read what's in the container: see below |
+| A page reaches your router or another device | All browser traffic goes through Scout's egress proxy, which refuses private addresses. The Fence, outside the container, backs it up |
+| A hostile page breaks out of the browser | The container has no extra privileges, and the Fence keeps it off your network. It could still read what's in the container: see below |
 | A hostile PDF | It's read in a separate process with time and memory limits, and none of Scout's tokens |
 
 The [injection suite](../bench/injection/README.md) tests these with 8 hostile pages and an Agent that obeys every order on them.

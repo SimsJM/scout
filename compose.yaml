@@ -1,4 +1,4 @@
-# Set-up steps are in README.md. The firewall in scripts/fence.sh is part of the setup.
+# Set-up steps are in README.md. The Fence, scripts/fence.sh, is part of the setup.
 services:
   scout:
     build: .
@@ -11,7 +11,7 @@ services:
     ports:
       - "127.0.0.1:8443:8443"  # to let another machine in, use this machine's own address here
     networks: [scout]
-    dns: [1.1.1.1, 9.9.9.9]  # the fence blocks a DNS server on your own network
+    dns: [1.1.1.1, 9.9.9.9]  # the Fence blocks a DNS server on your own network
     shm_size: 1gb
     mem_limit: 4gb
     pids_limit: 1000
