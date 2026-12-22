@@ -6,6 +6,9 @@ All notable changes to Scout are listed here. The format follows [Keep a Changel
 
 ### Added
 
+- `product`, which returns a product's price, stock and seller from the shop's own JSON-LD.
+- `read` handles PDFs, in a separate process with time and memory limits.
+- One site is loaded once at a time, at least 3 seconds apart.
 - `search`, through SearXNG or Brave's API, tried in the order you set. Every result it shows becomes a Seen URL.
 - Approvals, on Telegram or through an Approver: open once, always allow this site, or deny. No answer counts as no. `python -m scout sites` lists the always-allowed sites and `forget` removes one.
 - The walking skeleton: an MCP server over HTTPS, with a token and a separate browser session for each Agent. Its one tool, `read`, returns a page's text and visible links.

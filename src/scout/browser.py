@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -13,7 +14,9 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from scout.approvals import Ask
-from scout.homepage import is_homepage, same_site
+from scout.homepage import is_homepage, same_site, site_of
+from scout.pdf import MAX_BYTES, PdfError, pdf_text
+from scout.product import find_product
 
 log = logging.getLogger("scout.browser")
 
@@ -22,6 +25,7 @@ MAX_LINKS = 200
 MAX_URL = 2_000  # longer links are left out
 MAX_PAGES = 4  # open at once, across all Agents
 MAX_HOPS = 10
+MIN_GAP = 3  # seconds between loads of one site
 SESSION_IDLE = (
     60 * 60
 )  # seconds without a call before a session and its Seen URLs are dropped
@@ -53,6 +57,12 @@ _EXTRACT = """([maxText, maxLinks, maxUrl]) => {
           cut: text.length > maxText, links};
 }"""
 
+
+_JSON_LD = """() => ({
+  url: location.href,
+  blocks: [...document.querySelectorAll('script[type="application/ld+json"]')].slice(0, 50)
+    .map(s => s.textContent).filter(t => t.length < 500000),
+})"""
 
 # Firefox settings that keep every connection inside the egress proxy.
 PROXY_ONLY = {
@@ -99,6 +109,9 @@ class Session:
     seen: set[str] = field(default_factory=set)
     once: set[str] = field(default_factory=set)  # approved for the read under way
     used: float = field(default_factory=time.monotonic)
+    downloads: dict = field(
+        default_factory=dict
+    )  # page -> a future, if we expect a file from it
 
     def may_open(self, url: str, here: str = "") -> bool:
         """The provenance rule. `here` is the page the browser is on, if any."""
@@ -111,12 +124,29 @@ class Session:
         return self.always(url)
 
 
+class Pace:
+    """One load of a site at a time, and never two within MIN_GAP seconds, across all Agents."""
+
+    # shortcut: a redirect to another site doesn't wait for that site's turn. A browser wouldn't.
+    def __init__(self):
+        self._sites = {}  # site -> its lock and when its last load began
+
+    @asynccontextmanager
+    async def turn(self, url: str):
+        site = self._sites.setdefault(site_of(url), [asyncio.Lock(), -MIN_GAP])
+        async with site[0]:
+            await asyncio.sleep(site[1] + MIN_GAP - time.monotonic())
+            site[1] = time.monotonic()
+            yield
+
+
 class Browser:
     def __init__(self, camoufox, approvals, search=None):
         self._camoufox, self._approvals, self._search = camoufox, approvals, search
         self._sessions = {}
         self._lock = asyncio.Lock()
         self._pages = asyncio.Semaphore(MAX_PAGES)
+        self._pace = Pace()
 
     async def session(self, agent: str) -> Session:
         async with self._lock:  # two first calls at once must not make two sessions
@@ -130,18 +160,33 @@ class Browser:
                 _log_requests(context, agent)
                 always = partial(self._approvals.sites.allows, agent)
                 session = Session(context, always)
+                context.on(
+                    "page",
+                    lambda page: page.on("download", lambda d: _downloaded(session, d)),
+                )
                 await context.route("**/*", lambda route: _gate(route, session, agent))
                 self._sessions[agent] = session
             session.used = time.monotonic()
             return session
 
     async def read(self, agent: str, url: str, reason: str = "") -> str:
+        """A page's text and links, or a PDF's text."""
+        session, found = await self._visit(agent, url, reason, _extract)
+        session.seen.update(href for _, href in found["links"])
+        return to_markdown(found)
+
+    async def product(self, agent: str, url: str, reason: str = "") -> dict:
+        _, found = await self._visit(agent, url, reason, _extract_product)
+        return found
+
+    async def _visit(self, agent: str, url: str, reason: str, extract):
+        """Open a URL, asking the Owner if need be, and return the session and what `extract` finds."""
         try:
             session = await self.session(agent)
             once = set()  # the Approvals for this read; they end with it
             for _ in range(MAX_ASKS + 1):
                 try:
-                    return await self._read(session, url, once)
+                    return session, await self._load(session, url, once, extract)
                 except NeedsApproval as e:
                     # Ask with no page open, because the Owner may take minutes.
                     url = await self._as_browser_writes(session, e.url)
@@ -159,20 +204,18 @@ class Browser:
                     raise ReadError(f"Not read: {meaning}") from e
             raise ReadError(f"Not read: {e.message.splitlines()[0]}") from e
 
-    async def _read(self, session: Session, url: str, once: set[str]) -> str:
+    async def _load(self, session: Session, url: str, once: set[str], extract) -> dict:
         if not session.may_open(url) and url not in once:
             raise NeedsApproval(url)
-        async with self._pages:
+        async with self._pace.turn(url), self._pages:
             page = await session.context.new_page()
             session.once |= once
             try:
-                found = await _read(page, url, session)
+                return await _read(page, url, session, extract)
             finally:
                 session.once -= once
+                session.used = time.monotonic()
                 await page.close()
-        session.seen.update(href for _, href in found["links"])
-        session.used = time.monotonic()
-        return to_markdown(found)
 
     async def search(self, agent: str, query: str) -> str:
         results = await self._search(agent, query)
@@ -256,21 +299,74 @@ def _log_requests(context, agent: str) -> None:
     )
 
 
-async def _read(page, url: str, session: Session) -> dict:
+async def _read(page, url: str, session: Session, extract) -> dict:
     tab = Tab(page, session)
-    url = await tab.open(url)
+    url, pdf = await tab.open(url)
+    if pdf is not None:
+        if extract is not _extract:
+            raise ReadError("Not read: that's a PDF. Use read for its text.")
+        try:
+            return {"url": url, "links": [], **await pdf_text(pdf, MAX_TEXT)}
+        except PdfError as e:
+            raise ReadError(
+                "Not read: Scout can't read that file. It may not be a PDF."
+            ) from e
     if not await tab.settle():
         await page.reload(wait_until="domcontentloaded", timeout=45_000)
         if not await tab.settle():
             raise ReadError(
                 "Not read: the page stayed blank. The site may be blocking Scout."
             )
-    found = await page.evaluate(_EXTRACT, [MAX_TEXT, MAX_LINKS, MAX_URL])
+    found = await extract(page)
     if not session.may_open(found["url"], url):  # a second check, in case one got past
         raise ReadError(
             "Not read: the site redirected somewhere that needs an Approval."
         )
     return found
+
+
+async def _extract(page) -> dict:
+    return await page.evaluate(_EXTRACT, [MAX_TEXT, MAX_LINKS, MAX_URL])
+
+
+async def _extract_product(page) -> dict:
+    found = await page.evaluate(_JSON_LD, [])
+    product = find_product(found["blocks"])
+    if not product:
+        raise ReadError("That page has no product data. Use read for its text.")
+    return {"url": found["url"], **product}
+
+
+def _downloaded(session: Session, download) -> None:
+    expected = session.downloads.pop(download.page, None)
+    if expected:
+        expected.set_result(download)
+    else:  # a page offering files nobody asked for
+        task = asyncio.ensure_future(download.cancel())
+        task.add_done_callback(lambda t: t.cancelled() or t.exception())
+
+
+async def _file(expected, url: str, session: Session) -> bytes:
+    """The contents of a file that the browser downloaded instead of showing."""
+    download = await asyncio.wait_for(expected, 5)
+    try:
+        if not session.may_open(download.url, url):
+            raise ReadError(
+                "Not read: the site redirected somewhere that needs an Approval."
+            )
+        # shortcut: the whole file reaches the disk before its size is checked. Cap it in the egress
+        # proxy if a site ever fills the disk this way.
+        path = Path(await asyncio.wait_for(download.path(), 45))
+        return (
+            b""
+            if path.stat().st_size > MAX_BYTES
+            else await asyncio.to_thread(path.read_bytes)
+        )
+    except TimeoutError as e:
+        raise ReadError("Not read: the file took too long to download.") from e
+    finally:
+        await download.cancel()
+        await download.delete()
 
 
 class Tab:
@@ -290,16 +386,27 @@ class Tab:
             if _host(target) != _host(response.url):  # as in hop_guard/guard.js
                 self._hop = target
 
-    async def open(self, url: str) -> str:
-        """Open a URL, checking each redirect first. Returns the last URL opened."""
+    async def open(self, url: str) -> tuple[str, bytes | None]:
+        """Open a URL, checking each redirect first. Returns the last URL, and the file if a PDF."""
+        downloads = self._session.downloads
         for _ in range(MAX_HOPS):
             self._hop = None
+            expected = downloads[self.page] = asyncio.get_running_loop().create_future()
             try:
-                await self.page.goto(url, wait_until="domcontentloaded", timeout=45_000)
-                return url
+                response = await self.page.goto(
+                    url, wait_until="domcontentloaded", timeout=45_000
+                )
+                kind = response.headers.get("content-type", "") if response else ""
+                if kind.lower().startswith("application/pdf"):
+                    return url, await response.body()
+                return url, None
             except PlaywrightError as e:
+                if "Download is starting" in e.message:
+                    return url, await _file(expected, url, self._session)
                 if not self._hop or "NS_ERROR_ABORT" not in e.message:
                     raise
+            finally:
+                downloads.pop(self.page, None)
             if not self._session.may_open(self._hop, url):
                 raise NeedsApproval(self._hop)
             url = self._hop
@@ -315,7 +422,12 @@ class Tab:
             hop, here = self._hop, self.page.url
             if not hop or not self._session.may_open(hop, here):
                 return shown
-            await self.open(hop)
+            try:
+                await self.open(hop)
+            except (
+                NeedsApproval
+            ):  # the page's idea, not the Agent's, so the Owner isn't asked
+                return shown
         return False
 
 
