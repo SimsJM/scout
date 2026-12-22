@@ -40,10 +40,15 @@ def _is(node: dict, kind: str) -> bool:
 
 
 def _product(node: dict) -> dict:
-    offers = [_offer(o) for o in _list(node.get("offers"))]
+    offers = []
+    for offer in map(_offer, _list(node.get("offers"))):
+        if offer and offer not in offers:  # some shops list the same one twice
+            offers.append(offer)
+        if len(offers) == MAX_OFFERS:
+            break
     return {
         "name": _text(node.get("name")),
-        "offers": [o for o in offers if o][:MAX_OFFERS],
+        "offers": offers,
     }
 
 

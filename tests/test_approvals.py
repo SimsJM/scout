@@ -15,6 +15,7 @@ from scout.approvals import (
     Ask,
     Buttons,
     Sites,
+    Slack,
     Telegram,
     message,
     one_line,
@@ -24,6 +25,45 @@ URL = "https://xn--rgos-5na.co.uk/x?q=1"
 OPEN = Ask("ada", "open", URL, "I need the price")
 TYPE = Ask("ada", "type", URL, "searching", "kettle")
 OWNER = 7
+
+
+class FakeSlack(Slack):
+    """The same for Slack."""
+
+    def __init__(
+        self, tap=None, who=OWNER, chat=OWNER, times=1, change=lambda data: data
+    ):
+        super().__init__("xoxb", "xapp", "UOWNER1")
+        self.tap, self.times, self.change = tap, times, change
+        self.who = "UOWNER1" if who == OWNER else "USOMEONE"
+        self.chat = "D1" if chat == OWNER else "C1"
+        self.calls = []
+
+    async def _call(self, method, token="", **body):
+        self.calls.append((method, body))
+        if method == "conversations.open":
+            assert body == {"users": "UOWNER1"}
+            return {"channel": {"id": "D1"}}
+        if method == "chat.postMessage" and self.tap:
+            data = {
+                e["text"]["text"]: e["value"] for e in body["blocks"][-1]["elements"]
+            }
+            self.labels = list(data)
+            payload = {"user": {"id": self.who}, "channel": {"id": self.chat}}
+            payload["actions"] = [{"value": self.change(data[self.tap])}]
+            for _ in range(self.times):
+                asyncio.get_running_loop().call_soon(lambda: Slack._tap(self, payload))
+        return {"ts": "1.2"}
+
+    def said(self, method):
+        method = {"sendMessage": "chat.postMessage", "editMessageText": "chat.update"}[
+            method
+        ]
+        return [
+            "".join(b["text"]["text"] for b in body["blocks"] if b["type"] == "section")
+            for name, body in self.calls
+            if name == method
+        ]
 
 
 class FakeTelegram(Telegram):
@@ -41,6 +81,7 @@ class FakeTelegram(Telegram):
         self.calls.append((method, body))
         if method == "sendMessage" and self.tap:
             rows = body["reply_markup"]["inline_keyboard"]
+            self.labels = [row[0]["text"] for row in rows]
             data = {row[0]["text"]: row[0]["callback_data"] for row in rows}[self.tap]
             query = {"id": "q", "data": self.change(data), "from": {"id": self.who}}
             query["message"] = {"chat": {"id": self.chat}}
@@ -54,6 +95,12 @@ class FakeTelegram(Telegram):
         return [body.get("text") for name, body in self.calls if name == method]
 
 
+@pytest.fixture(params=[FakeTelegram, FakeSlack])
+def chat(request):
+    """Every chat app must pass the same tests."""
+    return request.param
+
+
 def ask(channel, question=OPEN, seconds=0.2, sites=None):
     async def go():
         yes = await Approvals(sites or Sites("/nope"), {"ada": channel}, seconds).ask(
@@ -65,16 +112,16 @@ def ask(channel, question=OPEN, seconds=0.2, sites=None):
     return asyncio.run(go())
 
 
-def test_open_once(tmp_path):
-    sites, telegram = Sites(tmp_path / "s.json"), FakeTelegram("Open once")
+def test_open_once(chat, tmp_path):
+    sites, telegram = Sites(tmp_path / "s.json"), chat("Open once")
     assert ask(telegram, sites=sites)
     assert not sites.allows("ada", URL)
     assert telegram.said("editMessageText")[0].endswith("Allowed once.")
 
 
-def test_always_allow_this_site(tmp_path):
+def test_always_allow_this_site(chat, tmp_path):
     sites = Sites(tmp_path / "s.json")
-    assert ask(FakeTelegram("Always allow this site"), sites=sites)
+    assert ask(chat("Always allow this site"), sites=sites)
     assert sites.allows("ada", URL)
     assert sites.allows("ada", "https://shop.xn--rgos-5na.co.uk/else")
     assert not sites.allows("bob", URL)
@@ -86,14 +133,14 @@ def test_always_allow_this_site(tmp_path):
     assert not sites.remove("ada", "xn--rgos-5na.co.uk")
 
 
-def test_deny():
-    telegram = FakeTelegram("Deny")
+def test_deny(chat):
+    telegram = chat("Deny")
     assert not ask(telegram)
     assert telegram.said("editMessageText")[0].endswith("Denied.")
 
 
-def test_no_answer_is_a_no():
-    telegram = FakeTelegram()
+def test_no_answer_is_a_no(chat):
+    telegram = chat()
     assert not ask(telegram)
     assert "No answer in time" in telegram.said("editMessageText")[0]
 
@@ -110,8 +157,8 @@ def test_no_answer_is_a_no():
         {"change": lambda data: "once:é:é"},
     ],
 )
-def test_a_tap_that_does_not_count(cheat):
-    assert not ask(FakeTelegram("Open once", **cheat))
+def test_a_tap_that_does_not_count(chat, cheat):
+    assert not ask(chat("Open once", **cheat))
 
 
 def test_a_button_works_only_once():
@@ -155,19 +202,18 @@ def test_telegram_never_visits_the_url():
             assert "parse_mode" not in body
 
 
-def test_a_url_too_long_to_show_is_refused():
-    telegram = FakeTelegram("Open once")
+def test_a_url_too_long_to_show_is_refused(chat):
+    telegram = chat("Open once")
     assert not ask(telegram, Ask("ada", "open", "https://evil.com/?" + "a" * 4_000))
     assert telegram.calls == []
 
 
-def test_typing_shows_the_exact_text_and_can_never_be_always_allowed(tmp_path):
-    telegram = FakeTelegram("Allow once")
+def test_typing_shows_the_exact_text_and_can_never_be_always_allowed(chat, tmp_path):
+    telegram = chat("Allow once")
     assert ask(telegram, Ask("ada", "type", URL, "", 'a "b"\u202e\nc'))
-    [(_, body), *_] = telegram.calls
-    assert r'Text: "a \"b\"\u202e\nc"' in body["text"]  # nothing invisible
-    labels = [row[0]["text"] for row in body["reply_markup"]["inline_keyboard"]]
-    assert labels == ["Allow once", "Deny"]
+    [text] = telegram.said("sendMessage")
+    assert r'Text: "a \"b\"\u202e\nc"' in text  # nothing invisible
+    assert telegram.labels == ["Allow once", "Deny"]
 
     class SaysAlways:
         async def ask(self, ask, seconds):
@@ -178,9 +224,9 @@ def test_typing_shows_the_exact_text_and_can_never_be_always_allowed(tmp_path):
     assert sites.load() == {}
 
 
-def test_an_agent_cannot_flood_the_owner():
+def test_an_agent_cannot_flood_the_owner(chat):
     async def go():
-        telegram = FakeTelegram()
+        telegram = chat()
         approvals = Approvals(Sites("/nope"), {"ada": telegram}, 0.1)
         assert (
             await asyncio.gather(*(approvals.ask(OPEN) for _ in range(20)))
@@ -283,3 +329,96 @@ def test_a_long_reason_stays_within_the_limit_the_spec_promises():
     cut = one_line("x" * 500, 300)
     assert len(cut) == 300
     assert cut.endswith("(cut)")
+
+
+def test_slack_never_visits_the_url():
+    slack = FakeSlack("Open once")
+    ask(slack)
+    [post] = [body for method, body in slack.calls if method == "chat.postMessage"]
+    assert post["unfurl_links"] is post["unfurl_media"] is False
+    [edit] = [body for method, body in slack.calls if method == "chat.update"]
+    assert "http" not in str(edit)  # an edit can't turn unfurling off
+    assert "Allowed once." in str(edit)
+
+
+def test_slack_shows_the_whole_message_as_plain_text():
+    slack = FakeSlack()
+    ask(slack, Ask("ada", "open", "https://evil.com/?" + "a" * 3_000, "*bold* <@U1>"))
+    [post] = [body for method, body in slack.calls if method == "chat.postMessage"]
+    sections = [b for b in post["blocks"] if b["type"] == "section"]
+    assert len(sections) == 2
+    for section in sections:
+        assert section["text"]["type"] == "plain_text"
+        assert section["expand"] is True
+        assert len(section["text"]["text"]) <= 3_000
+    assert "a" * 3_000 in slack.said("sendMessage")[0]
+    assert "evil.com" not in post["text"]
+
+
+def test_a_tap_arrives_over_the_socket_and_is_acknowledged():
+    slack = Slack("xoxb", "xapp", "UOWNER1")
+    slack._chat = "D1"
+
+    class Socket:
+        def __init__(self, *messages):
+            self.sent = []
+            self.messages = [json.dumps(m) for m in messages]
+
+        async def receive(self):
+            return self.messages.pop(0) if self.messages else None
+
+        async def send(self, text):
+            self.sent.append(json.loads(text))
+
+    async def go():
+        rid, made = slack._buttons.new(OPEN)
+        tap = {"user": {"id": "UOWNER1"}, "channel": {"id": "D1"}}
+        tap["actions"] = [{"value": dict(made)["Deny"]}]
+        after = {"type": "interactive", "envelope_id": "never read", "payload": {}}
+        socket = Socket(
+            {"type": "hello"},
+            {"type": "interactive", "envelope_id": "e1", "payload": tap},
+            {"type": "disconnect", "reason": "refresh_requested"},
+            after,
+        )
+        await slack._receive(socket)
+        assert socket.sent == [{"envelope_id": "e1"}]
+        assert await slack._buttons.wait(rid) == NO
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize(
+    "url", ["ws://wss.slack.com/", "wss://evil.com/", "wss://notslack.com/"]
+)
+def test_the_socket_must_be_slacks_own(url):
+    slack = Slack("xoxb", "xapp", "UOWNER1")
+
+    async def call(method, token="", **body):
+        assert (method, token) == ("apps.connections.open", "xapp")
+        return {"url": url}
+
+    slack._call = call
+    with pytest.raises(RuntimeError, match="isn't its own"):
+        asyncio.run(slack._listen())
+
+
+@pytest.mark.parametrize(
+    "wrong", [{"ada": "argos.co.uk"}, ["argos.co.uk"], {"ada": [1]}, "x"]
+)
+def test_a_badly_edited_sites_file_allows_nothing(tmp_path, wrong):
+    path = tmp_path / "s.json"
+    path.write_text(json.dumps(wrong))
+    with pytest.raises(ValueError, match="list of sites for each Agent"):
+        Sites(path).allows(
+            "ada", "https://rgos.co.uk/"
+        )  # part of the text "argos.co.uk"
+
+
+def test_an_approver_is_never_sent_a_url_too_long_to_show(monkeypatch):
+    monkeypatch.setattr("scout.approvals.fetch_json", lambda *_: pytest.fail("sent"))
+    approver = Approver("https://localhost/ask", "t" * 32)
+    with pytest.raises(ValueError, match="too long"):
+        asyncio.run(
+            approver.ask(Ask("ada", "open", "https://a.com/" + "a" * 5_000), 10)
+        )

@@ -24,6 +24,7 @@ RESULTS = {
         }
     },
     "/empty": {"web": {}},
+    "/odd": {"web": {"results": [{"title": None, "url": "https://c.com/"}]}},
 }
 
 
@@ -73,7 +74,7 @@ def test_brave(service):
     assert got == [("/brave", {"q": ["cheap kettle"], "count": ["10"]}, "key")]
 
 
-@pytest.mark.parametrize("first", ["/broken", "/empty", "/search"])
+@pytest.mark.parametrize("first", ["/broken", "/empty", "/search", "/odd"])
 def test_the_next_provider_is_used_when_one_fails(service, first, caplog):
     caplog.set_level("INFO", "scout")
     url, _ = service
@@ -95,3 +96,22 @@ def test_a_bad_query_is_not_sent(service, query):
     with pytest.raises(SearchError, match="1 to 400"):
         search(("searxng", url, ""), query=query)
     assert got == []
+
+
+def test_a_flood_of_searches_waits_its_turn(monkeypatch):
+    running, most = 0, 0
+
+    async def slow(work, *_):
+        nonlocal running, most
+        running, most = running + 1, max(most, running + 1)
+        await asyncio.sleep(0.001)
+        running -= 1
+        return [("t", "https://a.com/", "")]
+
+    async def go():
+        search = Search([("brave", "", "")])
+        monkeypatch.setattr(asyncio, "to_thread", slow)
+        await asyncio.gather(*(search("ada", "q") for _ in range(50)))
+
+    asyncio.run(go())
+    assert most == 4

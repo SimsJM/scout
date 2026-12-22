@@ -9,6 +9,7 @@ import re
 from scout.approvals import one_line
 
 MAX_ELEMENTS = 200
+MAX_WORDS = 5_000  # one less than _DESCRIBE cuts at
 MAX_TEXT = 5_000  # read gives the full text
 
 # Scout keeps the elements themselves, not marks on the page, so a page can't swap the numbers.
@@ -67,7 +68,7 @@ _DESCRIBE = """el => {
   const here = location.href.split('#')[0];
   return {
     tag: el.tagName, type: el.isContentEditable ? 'text' : (el.type || '').toLowerCase(), submits,
-    words: words.filter(Boolean).join(' ').slice(0, 5000),
+    words: words.filter(Boolean).join(' ').slice(0, 5001),
     // A plain link to another page only opens it, and the provenance rule covers that.
     link: nodes.size === 1 && el.tagName === 'A' && /^https?:/.test(el.href)
       && el.href.split('#')[0] !== here,
@@ -77,15 +78,16 @@ _DESCRIBE = """el => {
 # shortcut: English only. Add other languages when Scout has an Owner who shops in them.
 _FINAL = re.compile(
     r"\b(pay|paypal|buy|order|purchase|submit|send|confirm|book|reserve|subscribe|donate|bid"
-    r"|transfer|delete)\b",
+    r"|transfer|delete|checkout|check out|authori[sz]e)\b",
     re.IGNORECASE,
 )
 _SENSITIVE = re.compile(
-    r"\b(pass ?(word|code|phrase|wd)?|pwd|card|cc|cvv|cvc|csc|security code|iban|sort code"
-    r"|account (number|no)|otp|one time|verification|2fa|mfa|pin|expiry|exp)\b",
+    r"\b(pass ?(word|code|phrase|wd)?|pwd|card(number|code|no)?|cc(num|number)?|cvv\d?|cvc\d?|csc"
+    r"|security (code|answer)|iban|sort code|account (number|no)|otp|one time|verification|2fa|mfa"
+    r"|pin|expiry|exp|secret|token|passport|ssn|national insurance)\b",
     re.IGNORECASE,
 )
-_TEXT_TYPES = {"", "text", "search", "email", "tel", "url", "number", "textarea"}
+_TEXT_TYPES = {"text", "search", "email", "tel", "url", "number", "textarea"}
 
 
 async def find(page) -> dict:
@@ -114,6 +116,8 @@ def why_not_click(about: dict) -> str:
     """Why Scout won't click this, or nothing if it will."""
     if about["submits"]:
         return "it submits a form"
+    if len(about["words"]) > MAX_WORDS:
+        return "it has too much text to check"
     if not about["link"] and (word := _FINAL.search(_words(about["words"]))):
         return f'it says "{word[0]}", so it may be a final action'
     if about["type"] == "file":
@@ -121,9 +125,19 @@ def why_not_click(about: dict) -> str:
     return ""
 
 
+def why_not_select(option: str, shown: dict) -> str:
+    if option not in shown["options"]:
+        return "that isn't one of the options shown"
+    if word := _FINAL.search(_words(option)):
+        return f'it says "{word[0]}", so it may be a final action'
+    return ""
+
+
 def why_not_type(about: dict) -> str:
     if about["type"] not in _TEXT_TYPES:
         return "it isn't a plain text field"
+    if len(about["words"]) > MAX_WORDS:
+        return "its label is too long to check"
     if _SENSITIVE.search(_words(about["words"])):
         return "it may be for a password, a card or a one-time code"
     return ""

@@ -16,10 +16,13 @@ search = ["searxng", "brave"]  # Brave's API key goes in SCOUT_BRAVE_TOKEN
 url = "http://localhost:8080"
 
 [agents.ada]          # its token: SCOUT_TOKEN_ADA
-channel = "telegram"  # or "approver", or "none" to refuse anything that needs an Approval
+channel = "telegram"  # or "slack", or "approver", or "none" to refuse anything that needs an Approval
 
 [telegram]        # its token, from @BotFather: SCOUT_TELEGRAM_TOKEN. Use a bot of Scout's own.
 owner = 123456789  # your numeric Telegram ID. Send the bot /start once, or it can't message you.
+
+# [slack]         # its tokens: SCOUT_SLACK_BOT_TOKEN and SCOUT_SLACK_APP_TOKEN. See docs/slack.md
+# owner = "U012AB3CD"  # your member ID
 
 # [approver]      # its token: SCOUT_APPROVER_TOKEN. See docs/approver-spec.md
 # url = "https://approver.example/ask"

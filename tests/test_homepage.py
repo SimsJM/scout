@@ -1,6 +1,6 @@
 import pytest
 
-from scout.homepage import is_homepage
+from scout.homepage import is_homepage, site_of
 
 
 @pytest.mark.parametrize(
@@ -109,3 +109,8 @@ def test_homepages(url):
 )
 def test_everything_else(url):
     assert is_homepage(url) is False
+
+
+def test_a_backslash_cannot_disguise_the_site():
+    assert site_of("https://evil.com\\@good.com/x") is None
+    assert site_of("https://good.com/a\\b?c\\d") == "good.com"

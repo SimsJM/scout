@@ -213,7 +213,8 @@ def test_what_leaves_is_logged_with_its_full_url(caplog):
     caplog.set_level(logging.INFO, "scout")
 
     def request(url, before=None, navigation=True):
-        about = {"url": url, "is_navigation_request": lambda self: navigation}
+        about = {"url": url, "method": "GET"}
+        about["is_navigation_request"] = lambda self: navigation
         about |= {"redirected_from": before, "frame": Frame()}
         return type("Request", (), about)()
 
@@ -368,6 +369,8 @@ def test_seen_urls_expire_with_the_session(monkeypatch):
 )
 def test_the_gate_stops_top_level_loads(navigation, parent, url, stopped):
     class Request:
+        method = "GET"
+
         def __init__(self):
             self.url = url
 
@@ -533,14 +536,14 @@ def test_an_approved_url_that_redirects_needs_another_approval():
 def test_search_results_become_seen_urls():
     async def search(agent, query):
         return [
-            ("Kettle [sale]", URL + "kettle", "From 9.99"),
+            ("Kettle [sale]", URL + "kettle", "From [9.99](<https://evil.com/>)"),
             ("Bad", "file:///x", ""),
         ]
 
     async def go():
         browser = Browser(Camoufox(Page()), Owner(), search)
         assert await browser.search("ada", "kettle") == (
-            f"- [Kettle (sale)](<{URL}kettle>)\n  From 9.99"
+            f"- [Kettle (sale)](<{URL}kettle>)\n  From (9.99)(<https://evil.com/>)"
         )
         assert "Hello" in await browser.read("ada", URL + "kettle")
         with pytest.raises(ReadError, match="didn't approve"):

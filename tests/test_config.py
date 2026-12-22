@@ -8,6 +8,7 @@ from scout.config import ConfigError, load
 
 TOKEN = "a" * 32
 ENV = {"SCOUT_TOKEN_ADA": TOKEN}
+SLACK = {"agents": '{ ada = { channel = "slack" } }'}
 TELEGRAM = {"agents": '{ ada = { channel = "telegram" } }'}
 APPROVER = {"agents": '{ ada = { channel = "approver" } }'}
 
@@ -57,12 +58,20 @@ def test_good_config(tmp_path, cert):
         ({"sites": "1"}, ENV, "sites must be"),
         ({"search": '"brave"'}, ENV, "search must be"),
         ({"search": '["bing"]'}, ENV, "search must be"),
+        ({"search": '[["brave"]]'}, ENV, "search must be"),
         ({"search": '["searxng"]'}, ENV, "needs url"),
         ({"search": '["brave"]'}, ENV, "SCOUT_BRAVE_TOKEN"),
         ({"telegram": "1"}, ENV, "telegram must be a section"),
         (TELEGRAM, ENV, "owner"),
         (TELEGRAM | {"telegram": '{ owner = "me" }'}, ENV, "owner"),
         (TELEGRAM | {"telegram": "{ owner = 7 }"}, ENV, "SCOUT_TELEGRAM_TOKEN"),
+        (SLACK | {"slack": '{ owner = "@jamie" }'}, ENV, "member ID"),
+        (SLACK | {"slack": '{ owner = "U012AB3CD" }'}, ENV, "SCOUT_SLACK_BOT_TOKEN"),
+        (
+            SLACK | {"slack": '{ owner = "U012AB3CD" }'},
+            ENV | {"SCOUT_SLACK_BOT_TOKEN": "x" * 40},
+            "SCOUT_SLACK_APP_TOKEN",
+        ),
         (APPROVER, ENV, "https://"),
         (APPROVER | {"approver": '{ url = "http://a.example/" }'}, ENV, "https://"),
         (

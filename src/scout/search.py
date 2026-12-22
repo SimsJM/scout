@@ -11,6 +11,7 @@ from scout.fetch import fetch_json
 log = logging.getLogger("scout.search")
 
 MAX_RESULTS = 10
+MAX_AT_ONCE = 4  # Approvals share the same threads, so searches mustn't fill them
 MAX_QUERY = 400  # Brave's limit
 
 
@@ -37,6 +38,7 @@ PROVIDERS = {"searxng": searxng, "brave": brave}
 
 class Search:
     def __init__(self, providers: list[tuple[str, str, str]]):
+        self._turns = asyncio.Semaphore(MAX_AT_ONCE)
         self._providers = providers  # (name, URL, token), in the order to try them
 
     async def __call__(self, agent: str, query: str) -> list[tuple[str, str, str]]:
@@ -48,12 +50,14 @@ class Search:
         for name, url, token in self._providers:
             log.info("search agent=%s provider=%s query=%s", agent, name, query)
             try:
-                results = await asyncio.to_thread(PROVIDERS[name], query, url, token)
+                async with self._turns:
+                    found = await asyncio.to_thread(PROVIDERS[name], query, url, token)
+                results = [(plain(t), u, plain(s)) for t, u, s in found[:MAX_RESULTS]]
             except Exception as e:  # noqa: BLE001 - whatever went wrong, try the next one
                 log.warning("search provider=%s failed: %s", name, type(e).__name__)
                 continue
             if results:
-                return [(plain(t), u, plain(s)) for t, u, s in results[:MAX_RESULTS]]
+                return results
         raise SearchError("Not searched: no Search provider returned any results.")
 
 

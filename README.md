@@ -32,7 +32,7 @@ Scout is a self-hosted browsing server that lets an AI **Agent** search, read an
 ## Features
 
 - The Agent can visit any site. It opens search results, links on pages it has read, and homepages freely. Any other URL needs an **Approval** from the Owner, because a made-up URL is an easy way to smuggle data out.
-- Approvals go to the Owner's Telegram, or to an outside **Approver**, where the Agent can't answer them. No answer counts as no.
+- Approvals go to the Owner's Telegram or Slack, or to an outside **Approver**, where the Agent can't answer them. No answer counts as no.
 - The Agent gets a small set of tools and can't run code. Scout refuses pay buttons, passwords and card fields.
 - Scout uses a real browser on the Owner's own connection, at one person's pace, with no proxy pools or CAPTCHA solving. It defaults to Camoufox because of the [block test](bench/README.md).
 
@@ -61,15 +61,16 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout data/key.pem -out da
 
 - Set `listen = "0.0.0.0"`. Inside a container that only means "accept what Docker passes on".
 - For Approvals on Telegram, make a bot with [@BotFather](https://t.me/BotFather) just for Scout and send it `/start`. Put your numeric ID in the `[telegram]` section, and add its token to `.env` as `SCOUT_TELEGRAM_TOKEN=...`.
-- Without Telegram, set `channel = "none"` and remove the `[telegram]` section. Anything that needs an Approval is then refused.
+- For Slack instead, follow [docs/slack.md](docs/slack.md).
+- Without either, set `channel = "none"` and remove the `[telegram]` section. Anything that needs an Approval is then refused.
 - For search, set up SearXNG, or add a Brave API key to `.env` as `SCOUT_BRAVE_TOKEN=...`. Take out whichever you don't use, or remove `search` for neither.
 
 **4. Start it.** Scout runs as user 1000 in the container, so that user must own `data/`.
 
 ```bash
 sudo chown -R 1000:1000 data
+sudo scripts/fence.sh            # first, so Scout never runs without it
 docker compose up -d --build
-sudo scripts/fence.sh
 docker compose logs -f
 ```
 
@@ -86,13 +87,28 @@ docker compose exec scout /app/.venv/bin/python -m scout forget ada example.com
 
 Scout refuses private addresses itself. The fence is a second layer, in the machine's own firewall, that still holds if a page breaks out of the browser.
 
-`scripts/fence.sh` lets the container reach the internet, but not your network or the machine it's on. Docker clears some firewall rules when it restarts, so run the script after every boot. Name any private services Scout needs, and the one machine that may connect to it:
+`scripts/fence.sh` lets the container reach the internet, but not your network or the machine it's on. The rules are gone after a reboot, and Docker starts Scout again by itself, so have the script run at every boot. Name any private services Scout needs, and the one machine that may connect to it:
 
 ```bash
 sudo AGENT=10.0.0.5 scripts/fence.sh 10.0.0.6:8080    # 10.0.0.6:8080 could be SearXNG
 ```
 
-By default only the machine itself can connect to Scout. To let your Agent's machine in, change `127.0.0.1` in `compose.yaml` to this machine's own address.
+By default only the machine itself can connect to Scout. To let your Agent's machine in, set `AGENT`, and change `127.0.0.1` in `compose.yaml` to this machine's own address.
+
+To run it at every boot, straight after Docker starts, save this as `/etc/systemd/system/scout-fence.service` with your own paths and addresses. Then run `sudo systemctl enable scout-fence`.
+
+```ini
+[Unit]
+After=docker.service
+
+[Service]
+Type=oneshot
+Environment=AGENT=10.0.0.5
+ExecStart=/home/you/scout/scripts/fence.sh 10.0.0.6:8080
+
+[Install]
+WantedBy=multi-user.target
+```
 
 The script covers IPv4, and Docker gives containers no IPv6 unless you turn it on. Neither Scout nor the script can tell your other public addresses from anyone else's. If your router forwards ports to devices on your network, block those too.
 

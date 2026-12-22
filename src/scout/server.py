@@ -63,7 +63,7 @@ def make_app(config: Config, browser):
         return await run(ctx, "snapshot")
 
     @server.tool(
-        description="Click an element by number. Refuses anything that submits, pays or orders."
+        description="Click an element by number. Refuses pay, buy and similar buttons, and stops any form being submitted."
     )
     async def click(ref: int, ctx: Context) -> str:
         return await run(ctx, "click", ref)

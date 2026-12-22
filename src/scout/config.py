@@ -11,9 +11,17 @@ from pathlib import Path
 from scout.search import PROVIDERS
 
 NEEDED = {"listen", "port", "cert", "key", "agents"}
-OPTIONAL = {"approval_seconds", "sites", "telegram", "approver", "search", "searxng"}
+OPTIONAL = {
+    "approval_seconds",
+    "sites",
+    "telegram",
+    "approver",
+    "search",
+    "searxng",
+    "slack",
+}
 BRAVE_URL = "https://api.search.brave.com/res/v1/web/search"
-CHANNELS = ("none", "telegram", "approver")
+CHANNELS = ("none", "telegram", "slack", "approver")
 
 
 class ConfigError(Exception):
@@ -32,6 +40,9 @@ class Config:
     sites: str
     telegram_owner: int = 0
     telegram_token: str = field(default="", repr=False)
+    slack_owner: str = ""
+    slack_bot_token: str = field(default="", repr=False)
+    slack_app_token: str = field(default="", repr=False)
     approver_url: str = ""
     approver_ca: str = ""
     approver_token: str = field(default="", repr=False)
@@ -125,7 +136,7 @@ def _approvals(raw, env) -> dict:
     if not isinstance(sites, str) or not sites:
         raise ConfigError("sites must be a file name")
     found = {"approval_seconds": seconds, "sites": sites}
-    for section in ("telegram", "approver", "searxng"):
+    for section in ("telegram", "slack", "approver", "searxng"):
         if not isinstance(raw.get(section, {}), dict):
             raise ConfigError(f"{section} must be a section: [{section}]")
     used = {a.get("channel") for a in raw["agents"].values()}
@@ -136,6 +147,17 @@ def _approvals(raw, env) -> dict:
         found |= {
             "telegram_owner": owner,
             "telegram_token": _token(env, "SCOUT_TELEGRAM_TOKEN"),
+        }
+    if "slack" in used:
+        owner = raw.get("slack", {}).get("owner")
+        if not isinstance(owner, str) or not re.fullmatch(r"[UW][A-Z0-9]{5,20}", owner):
+            raise ConfigError(
+                "[slack] needs owner, the Owner's member ID, such as U012AB3CD"
+            )
+        found |= {
+            "slack_owner": owner,
+            "slack_bot_token": _token(env, "SCOUT_SLACK_BOT_TOKEN"),
+            "slack_app_token": _token(env, "SCOUT_SLACK_APP_TOKEN"),
         }
     if "approver" in used:
         approver = raw.get("approver", {})
@@ -157,7 +179,7 @@ def _approvals(raw, env) -> dict:
 
 def _search(raw, env) -> list[tuple[str, str, str]]:
     names = raw.get("search", [])
-    if not isinstance(names, list) or not all(n in PROVIDERS for n in names):
+    if not isinstance(names, list) or not all(n in [*PROVIDERS] for n in names):
         raise ConfigError(f"search must be a list of: {', '.join(PROVIDERS)}")
     providers = []
     for name in names:

@@ -12,6 +12,10 @@ import socket
 from contextlib import suppress
 from urllib.parse import urlsplit
 
+MAX_DOWN = (
+    200_000_000  # bytes over one connection, so an endless file can't fill Scout up
+)
+
 log = logging.getLogger("scout.egress")
 
 _INTERNET_V6 = ipaddress.ip_network(
@@ -82,7 +86,7 @@ class EgressProxy:
             # Either side leaving ends it, or a silent site could hold connections open for ever.
             tasks = [
                 asyncio.create_task(sending),
-                asyncio.create_task(_copy(site, writer)),
+                asyncio.create_task(_copy(site, writer, MAX_DOWN)),
             ]
             try:
                 await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
@@ -157,8 +161,8 @@ async def _request(reader):
     return method, url.hostname, port, first.encode("latin-1"), length
 
 
-async def _copy(reader, writer):
-    while data := await reader.read(65536):
+async def _copy(reader, writer, most=float("inf")):
+    while (data := await reader.read(65536)) and (most := most - len(data)) > 0:
         writer.write(data)
         async with asyncio.timeout(60):
             await writer.drain()

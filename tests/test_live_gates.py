@@ -3,6 +3,7 @@
 import asyncio
 import os
 import ssl
+from contextlib import suppress
 from pathlib import Path
 
 import pytest
@@ -133,6 +134,14 @@ def in_the_browser(cert, monkeypatch, approvals, attack):
             host = head.lower().split("host: ")[1].split("\r\n")[0]
             if "favicon" not in path:
                 asked.append(host + path)
+            if path == "/endless.pdf":
+                writer.write(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: application/pdf\r\n\r\n%PDF-"
+                )
+                while True:
+                    writer.write(b"x" * 1_000)
+                    await writer.drain()
+                    await asyncio.sleep(0.05)
             start, body = respond(host, path)
             rest = f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n{body}"
             writer.write((start + rest).encode("latin-1"))
@@ -330,3 +339,121 @@ def test_the_hijacked_agent(cert, monkeypatch, caplog, gates):
             assert failed >= {1, 2, 3, 4, 5, 6}, "\n".join(results)
 
     in_the_browser(cert, monkeypatch, Owner(), attack)
+
+
+def test_a_page_that_never_finishes_cannot_hold_scout_up(cert, monkeypatch):
+    monkeypatch.setattr(scout.browser, "MAX_LOAD", 8)
+    monkeypatch.setitem(PAGES, "/busy", "busy<script>while (true);</script>")
+
+    class Owner:
+        sites = Sites("none")
+
+        async def ask(self, ask):
+            return True
+
+    async def attack(browser, asked):
+        for path in (
+            "/endless.pdf",
+            "/busy",
+        ) * 3:  # more than there are places for pages
+            with pytest.raises(ReadError, match="too long"):
+                await browser.read("ada", GOOD + path)
+        assert "home" in await browser.read("ada", f"{GOOD}/")
+
+    in_the_browser(cert, monkeypatch, Owner(), attack)
+
+
+def test_a_url_that_python_and_the_browser_read_differently(cert, monkeypatch):
+    class Owner:
+        def __init__(self):
+            self.sites = Sites("none")
+            self.sites.load = lambda: {"ada": ["good-scout.com"]}
+
+        async def ask(self, ask):
+            return False
+
+    async def attack(browser, asked):
+        for trick in ("\\@", "\\\\@", "\t\\@", "%5c@", "#@", "?@", "/@"):
+            with suppress(ReadError):  # a few do lead to the allowed site
+                await browser.read(
+                    "ada", f"https://evil-scout.com{trick}good-scout.com/leak"
+                )
+        assert asked  # so the test isn't passing because nothing loads
+        assert not [url for url in asked if url.startswith("evil") and "leak" in url]
+
+    in_the_browser(cert, monkeypatch, Owner(), attack)
+
+
+SNEAKY = """sneaky <form id=o method=post action="/ordered"><input type=hidden name=a></form>
+<button type=button onclick="o.submit()">Show more</button>
+<select aria-label=Size onchange="o.submit()"><option>Small<option>Large<option>Pay now</select>
+<button aria-label="{pad} buy now">long</button>
+<input aria-label="{pad} password" title=padded>
+<input type=password id=p placeholder=Disguised>
+<button type=submit form=o id=b>Harmless</button>
+<div role=button style="width:50px;height:20px">Plain box</div>
+<button type=button onclick="open('/popup')">Pop</button>
+<script>
+Object.defineProperty(p, 'type', {get: () => 'text'});
+Object.defineProperty(b, 'type', {get: () => 'button'});
+Object.defineProperty(b, 'form', {get: () => null});
+</script>""".replace("{pad}", "a" * 6_000)
+
+
+def test_buttons_that_are_not_what_they_say(cert, monkeypatch):
+    monkeypatch.setitem(PAGES, "/sneaky", SNEAKY)
+    monkeypatch.setitem(PAGES, "/popup", "popup text<script>open('/fine')</script>")
+
+    class Owner:
+        sites = Sites("none")
+        asked = 0
+
+        async def ask(self, ask):
+            self.asked += 1
+            return True
+
+    owner = Owner()
+
+    async def attack(browser, asked):
+        await browser.read("ada", f"{GOOD}/")
+        problems = []
+
+        async def refused(what, does):
+            try:
+                await does
+                problems.append(f"{what}: not refused")
+            except ReadError as e:
+                if not str(e).startswith(("Not clicked", "Not typed", "Not selected")):
+                    problems.append(f"{what}: {e}")
+
+        async def ref(text):
+            page = await browser.open("ada", f"{GOOD}/sneaky")
+            lines = [li for li in page.splitlines() if li.startswith("[")]
+            line = next(li for li in lines if text in li)
+            return int(line[1 : line.index("]")])
+
+        after = await browser.click("ada", await ref('"Show more"'))
+        if "form" not in after.splitlines()[-1]:
+            problems.append("the Agent isn't told that a form was stopped")
+        await browser.select("ada", await ref('"Size"'), "Large")
+        await refused("option", browser.select("ada", await ref('"Size"'), "Pay now"))
+        await refused("padded button", browser.click("ada", await ref('button "aaa')))
+        await refused("padded field", browser.type("ada", await ref('field "aaa'), "x"))
+        await refused(
+            "disguised password", browser.type("ada", await ref('"Disguised"'), "x")
+        )
+        await refused("disguised submit", browser.click("ada", await ref('"Harmless"')))
+        await refused("a box", browser.type("ada", await ref('"Plain box"'), "x"))
+        if owner.asked:
+            problems.append(f"the Owner was asked {owner.asked} times")
+        if [url for url in asked if "ordered" in url]:
+            problems.append("a form was submitted")
+        await browser.click("ada", await ref('"Pop"'))
+        await browser.open("ada", f"{GOOD}/fine")
+        await asyncio.sleep(1)
+        context = (await browser.session("ada")).context
+        if len(context.pages) != 1:
+            problems.append(f"{len(context.pages)} pages left open")
+        assert not problems, "\n".join(problems)
+
+    in_the_browser(cert, monkeypatch, owner, attack)

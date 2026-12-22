@@ -26,6 +26,7 @@ MAX_LINKS = 200
 MAX_URL = 2_000  # longer links are left out
 MAX_PAGES = 4  # open at once, across all Agents
 MAX_HOPS = 10
+MAX_LOAD = 120  # seconds for one page, whatever it does
 MAX_TYPED = 500
 MIN_GAP = 3  # seconds between loads of one site
 SESSION_IDLE = (
@@ -62,8 +63,8 @@ _EXTRACT = """([maxText, maxLinks, maxUrl]) => {
 
 _JSON_LD = """() => ({
   url: location.href,
-  blocks: [...document.querySelectorAll('script[type="application/ld+json"]')].slice(0, 50)
-    .map(s => s.textContent).filter(t => t.length < 500000),
+  blocks: [...document.querySelectorAll('script[type="application/ld+json"]')].slice(0, 20)
+    .map(s => s.textContent).filter(t => t.length < 200000),
 })"""
 
 # Firefox settings that keep every connection inside the egress proxy.
@@ -136,7 +137,7 @@ def _explained():
     """Turn the browser's errors into messages for the Agent."""
     try:
         yield
-    except PlaywrightTimeout as e:
+    except (PlaywrightTimeout, TimeoutError) as e:
         raise ReadError("Not read: the page took too long.") from e
     except PlaywrightError as e:
         for code, meaning in _PROXY_ERRORS.items():
@@ -191,7 +192,10 @@ class Browser:
         for agent, session in list(self._sessions.items()):
             if time.monotonic() - session.used > SESSION_IDLE:
                 del self._sessions[agent]
-                await session.context.close()
+                # Whatever goes wrong, the other sessions still need sweeping.
+                with suppress(PlaywrightError, TimeoutError):
+                    async with asyncio.timeout(10):
+                        await session.context.close()
 
     async def sweep(self) -> None:
         """Close idle sessions, for as long as Scout runs, so no page is left running."""
@@ -238,7 +242,8 @@ class Browser:
             tab = Tab(await session.context.new_page(), session)
             session.once |= once
             try:
-                found = await _read(tab, url, extract)
+                async with asyncio.timeout(MAX_LOAD):
+                    found = await _read(tab, url, extract)
             except BaseException:
                 await tab.close()
                 raise
@@ -253,10 +258,14 @@ class Browser:
 
     async def _keep(self, session: Session, tab, found: dict) -> None:
         """Make this the page that the verbs act on. One for each Agent."""
-        old, session.tab, session.found = session.tab, tab, found
+        old, before = session.tab, session.found
+        session.tab, session.found = tab, found
         session.seen.update(href for _, href in found["links"])
         if old and old is not tab:
             await old.close()
+        elif before:
+            with suppress(PlaywrightError):  # it goes by itself when the page moves on
+                await before["handle"].dispose()
 
     async def open(self, agent: str, url: str, reason: str = "") -> str:
         _, found = await self._visit(agent, url, reason, verbs.find)
@@ -279,6 +288,8 @@ class Browser:
             handle, about = await self._element(session, ref)
             if about["tag"] != "SELECT":
                 raise ReadError("Not selected: that isn't a list.")
+            if why := verbs.why_not_select(option, session.found["shown"][ref - 1]):
+                raise ReadError(f"Not selected: {why}.")
             await handle.select_option(label=option, timeout=5_000)
 
         return await self._act(agent, act)
@@ -338,11 +349,12 @@ class Browser:
         """Do something on the Agent's open page, then show what the page is now."""
         with _explained():
             session = await self.session(agent)
-            async with session.acting:
+            async with session.acting, asyncio.timeout(MAX_LOAD):
                 tab = session.tab
                 if not tab:
                     raise ReadError("Open a page first.")
-                tab.stopped = ""
+                before = tab
+                tab.stopped, tab.stopped_form = "", False
                 if act:
                     async with self._pace.turn(tab.page.url):
                         await act(session)
@@ -351,10 +363,17 @@ class Browser:
                         )  # for the page to start moving
                         tab = await tab.newest()
                         await tab.settle()
-                found = await verbs.find(tab.page)
+                try:
+                    found = await verbs.find(tab.page)
+                except BaseException:
+                    if tab is not session.tab:
+                        await tab.close()  # nothing else would
+                    raise
                 session.used = time.monotonic()
                 await self._keep(session, tab, found)
                 text = verbs.to_text(found)
+                if before.stopped_form:
+                    text += "\n\nThat tried to submit a form. Scout leaves that to the Owner."
                 if tab.stopped:
                     text += (
                         f"\n\nThat led to <{tab.stopped[:MAX_URL]}>, which wasn't opened because it "
@@ -375,7 +394,7 @@ class Browser:
                         url = await page.evaluate(_NORMALISE, url)
                         if url and len(url) <= MAX_URL:
                             shown.append(
-                                f"- [{title.translate(_BRACKETS)}](<{url}>)\n  {summary}"
+                                f"- [{title.translate(_BRACKETS)}](<{url}>)\n  {summary.translate(_BRACKETS)}"
                             )
                             session.seen.add(url)
                 finally:
@@ -428,6 +447,13 @@ async def _gate(route, session: Session, agent: str) -> None:
             )
         except PlaywrightError:  # a new tab or window, which has no frame yet
             top, here, tab = True, "", session.tab
+        if top and request.method != "GET" and (tab or session.acting.locked()):
+            # Any button can submit a form by script, so no label shows which ones do.
+            log.warning("stopped a form agent=%s url=%s", agent, request.url)
+            if tab:
+                tab.stopped_form = True
+            await route.abort("blockedbyclient")
+            return
         if top and not session.may_open(request.url, here):
             log.warning("needs approval agent=%s url=%s", agent, request.url)
             if tab:
@@ -496,7 +522,7 @@ async def _extract(page) -> dict:
 
 async def _extract_product(page) -> dict:
     found = await page.evaluate(_JSON_LD, [])
-    product = find_product(found["blocks"])
+    product = await asyncio.to_thread(find_product, found["blocks"])
     if not product:
         raise ReadError("That page has no product data. Use read for its text.")
     return {"url": found["url"], **product}
@@ -504,7 +530,7 @@ async def _extract_product(page) -> dict:
 
 def _downloaded(session: Session, download) -> None:
     expected = session.downloads.pop(download.page, None)
-    if expected:
+    if expected and not expected.done():
         expected.set_result(download)
     else:  # a page offering files nobody asked for
         task = asyncio.ensure_future(download.cancel())
@@ -519,8 +545,7 @@ async def _file(expected, url: str, session: Session) -> bytes:
             raise ReadError(
                 "Not read: the site redirected somewhere that needs an Approval."
             )
-        # shortcut: the whole file reaches the disk before its size is checked. Cap it in the egress
-        # proxy if a site ever fills the disk this way.
+        # The whole file reaches the disk before its size is checked, but the egress proxy caps it.
         path = Path(await asyncio.wait_for(download.path(), 45))
         return (
             b""
@@ -540,14 +565,17 @@ class Tab:
     def __init__(self, page, session: Session):
         self.page, self.session, self._hop = page, session, None
         self.stopped = ""  # the last URL it was kept from opening
+        self.stopped_form = False
         self._popups = []
         page.on("response", self._note)
         page.on("popup", lambda popup: self._popups.append(popup))
 
     async def close(self) -> None:
         for page in [*self._popups, self.page]:
-            with suppress(PlaywrightError):  # it may have closed itself
-                await page.close()
+            # It may have closed itself, or be too busy to answer.
+            with suppress(PlaywrightError, TimeoutError):
+                async with asyncio.timeout(10):
+                    await page.close()
 
     async def newest(self) -> "Tab":
         """The tab a click opened, if it was allowed to load, or this one."""
