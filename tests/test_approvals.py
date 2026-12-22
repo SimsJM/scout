@@ -249,7 +249,7 @@ def test_an_approver_over_https(tmp_path, cert, reply, yes):
     tls = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     tls.load_cert_chain(cert / "cert.pem", cert / "key.pem")
     server.socket = tls.wrap_socket(server.socket, server_side=True)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
     try:
         url = f"https://localhost:{server.server_port}/ask"
         approver = Approver(url, "t" * 32, str(cert / "cert.pem"))

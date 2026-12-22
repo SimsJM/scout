@@ -55,6 +55,10 @@ def test_good_config(tmp_path, cert):
         ({"agents": '{ ada = { channel = "in-agent" } }'}, ENV, "not a safeguard"),
         ({"approval_seconds": "5"}, ENV, "approval_seconds must be"),
         ({"sites": "1"}, ENV, "sites must be"),
+        ({"search": '"brave"'}, ENV, "search must be"),
+        ({"search": '["bing"]'}, ENV, "search must be"),
+        ({"search": '["searxng"]'}, ENV, "needs url"),
+        ({"search": '["brave"]'}, ENV, "SCOUT_BRAVE_TOKEN"),
         ({"telegram": "1"}, ENV, "telegram must be a section"),
         (TELEGRAM, ENV, "owner"),
         (TELEGRAM | {"telegram": '{ owner = "me" }'}, ENV, "owner"),
@@ -122,8 +126,12 @@ def test_the_example_config_loads(tmp_path, cert):
     )
     path = tmp_path / "scout.toml"
     path.write_text(text.replace('"key.pem"', f'"{cert}/key.pem"'))
-    config = load(path, ENV | {"SCOUT_TELEGRAM_TOKEN": "t" * 40})
+    config = load(
+        path, ENV | {"SCOUT_TELEGRAM_TOKEN": "t" * 40, "SCOUT_BRAVE_TOKEN": "b" * 31}
+    )
     assert config.channels == {"ada": "telegram"}
+    assert [name for name, *_ in config.search] == ["searxng", "brave"]
+    assert "bbbb" not in repr(config)
 
 
 def test_listing_and_forgetting_always_allowed_sites(tmp_path, cert):

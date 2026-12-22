@@ -9,6 +9,12 @@ key = "key.pem"
 approval_seconds = 120  # no answer by then counts as no
 sites = "sites.json"    # where "Always allow this site" is remembered
 
+# Search providers, tried in this order. Leave it out for no search tool.
+search = ["searxng", "brave"]  # Brave's API key goes in SCOUT_BRAVE_TOKEN
+
+[searxng]  # its settings.yml must list json under search: formats:
+url = "http://localhost:8080"
+
 [agents.ada]          # its token: SCOUT_TOKEN_ADA
 channel = "telegram"  # or "approver", or "none" to refuse anything that needs an Approval
 
