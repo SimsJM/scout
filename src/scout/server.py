@@ -8,7 +8,6 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 from scout.browser import ReadError
 from scout.config import Config
-from scout.homepage import is_homepage
 
 log = logging.getLogger("scout")
 
@@ -21,12 +20,10 @@ def make_app(config: Config, browser):
 
     @server.tool(
         description="Read a web page: its main text and visible links, as markdown. "
-        "For now it opens only a site's homepage, such as https://example.com/."
+        "Opens a site's homepage, such as https://example.com/, or a link from a page you've read, "
+        "copied exactly. Any other URL is refused."
     )
     async def read(url: str, ctx: Context) -> str:
-        # shortcut: homepages only, until the provenance rule and Approvals exist (issues 6 and 7).
-        if not is_homepage(url):
-            raise ToolError("Not opened: for now Scout opens only a site's homepage.")
         agent = ctx.request_context.request.state.agent
         log.info("read agent=%s url=%s", agent, url)
         try:

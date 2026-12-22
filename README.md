@@ -15,7 +15,7 @@
 
 Scout is a self-hosted browsing server that will let an AI **Agent** search, read and use the web for one person, the **Owner**. The Agent may read anything it's shown, but it can't open an unseen URL, submit, pay, or see personal details without the Owner.
 
-**Status: work in progress.** Scout can read a site's homepage, and that's all so far. It has no provenance rule or Approvals yet, so don't connect a real Agent to it. [PLAN.md](PLAN.md) has the design, the decisions behind it and the build order.
+**Status: work in progress.** Scout can read homepages and links from pages it has read, and that's all so far. It can't ask for Approvals yet, so don't connect a real Agent to it. [PLAN.md](PLAN.md) has the design, the decisions behind it and the build order.
 
 ## Contents
 
@@ -42,6 +42,7 @@ You need [uv](https://docs.astral.sh/uv/) and [gitleaks](https://github.com/gitl
 uv sync
 git config core.hooksPath .githooks                    # scan each commit for secrets
 uv run pytest                                          # unit tests
+SCOUT_LIVE=1 uv run pytest tests/test_live_gates.py    # the gates, in the real browser
 uv run ruff check . && uv run ruff format --check .
 ```
 
