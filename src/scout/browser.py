@@ -220,6 +220,7 @@ class Browser:
         with _explained():
             session = await self.session(agent)
             once = set()  # the Approvals for this read; they end with it
+            start = url
             for asked in range(MAX_ASKS + 1):
                 try:
                     return session, await self._load(session, url, once, extract)
@@ -227,9 +228,16 @@ class Browser:
                     if asked == MAX_ASKS:
                         break
                     # Ask with no page open, because the Owner may take minutes.
+                    redirect = e.url != url
                     url = await self._as_browser_writes(session, e.url)
+                    if not redirect:
+                        start = url
+                    # Shops send visitors elsewhere and back. The sites wrote that URL, not the Agent.
+                    back = redirect and same_site(start, url)
                     ask = Ask(agent, "open", url, reason)
-                    if not session.may_open(url) and not await self._approvals.ask(ask):
+                    if not (
+                        back or session.may_open(url) or await self._approvals.ask(ask)
+                    ):
                         host = urlsplit(url).hostname
                         raise ReadError(f"Not read: {host}: {DENIED}") from e
                     once.add(url)

@@ -6,7 +6,7 @@ Scout is built for one Owner and a few Agents. It assumes that any web page may 
 
 | Threat | What stops it |
 |---|---|
-| A page tells the Agent to put a secret in a made-up URL | The provenance rule: only Seen URLs and homepages open without an Approval. It covers redirects, scripts, forms and new windows too |
+| A page tells the Agent to put a secret in a made-up URL | The provenance rule: only Seen URLs and homepages open without an Approval. It covers redirects, scripts, forms and new windows too. Only a redirect back to the site a visit started from is let through, because the sites wrote that URL |
 | A hijacked Agent approves itself | Approvals go to the Owner's Telegram or Slack, or to an Approver, where the Agent can't answer. No answer counts as no |
 | A misleading Approval message | It shows the full URL, the real spelling of lookalike sites, and the Agent's reason marked as the Agent's words. Hidden characters are made visible |
 | The Agent pays, orders or submits | `click` refuses submit buttons and anything whose label says something like pay, buy or confirm. If a button submits a form by script, Scout stops the form |
