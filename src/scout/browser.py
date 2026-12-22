@@ -216,10 +216,12 @@ class Browser:
         with _explained():
             session = await self.session(agent)
             once = set()  # the Approvals for this read; they end with it
-            for _ in range(MAX_ASKS + 1):
+            for asked in range(MAX_ASKS + 1):
                 try:
                     return session, await self._load(session, url, once, extract)
                 except NeedsApproval as e:
+                    if asked == MAX_ASKS:
+                        break
                     # Ask with no page open, because the Owner may take minutes.
                     url = await self._as_browser_writes(session, e.url)
                     ask = Ask(agent, "open", url, reason)
