@@ -45,7 +45,9 @@ _EXTRACT = """([maxText, maxLinks, maxUrl]) => {
   const main = document.querySelector('main, [role=main]');
   const root = main && main.innerText.trim().length > 200 ? main : document.body;
   const links = [];
-  for (const a of document.querySelectorAll('a[href]')) {
+  // The main part first, because a shop's menus can use up the limit.
+  const all = [...(main ? main.querySelectorAll('a[href]') : []), ...document.querySelectorAll('a[href]')];
+  for (const a of new Set(all)) {
     if (links.length >= maxLinks) break;
     const text = a.innerText.replace(/\\s+/g, ' ').trim().slice(0, 100);
     const box = a.getBoundingClientRect();

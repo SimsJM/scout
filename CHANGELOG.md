@@ -25,6 +25,7 @@ All notable changes to Scout are listed here. The format follows [Keep a Changel
 ### Changed
 
 - A redirect through another site and back to the first one no longer needs a second Approval. Shopify shops do this. The site in the middle still needs one.
+- `read` lists links from the main part of a page first, so a shop's menus can't crowd out its products.
 
 ### Security
 
