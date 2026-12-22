@@ -69,8 +69,8 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout data/key.pem -out da
 
 ```bash
 sudo chown -R 1000:1000 data
+sudo scripts/fence.sh            # first, so Scout never runs without it
 docker compose up -d --build
-sudo scripts/fence.sh
 docker compose logs -f
 ```
 
@@ -87,13 +87,28 @@ docker compose exec scout /app/.venv/bin/python -m scout forget ada example.com
 
 Scout refuses private addresses itself. The fence is a second layer, in the machine's own firewall, that still holds if a page breaks out of the browser.
 
-`scripts/fence.sh` lets the container reach the internet, but not your network or the machine it's on. Docker clears some firewall rules when it restarts, so run the script after every boot. Name any private services Scout needs, and the one machine that may connect to it:
+`scripts/fence.sh` lets the container reach the internet, but not your network or the machine it's on. The rules are gone after a reboot, and Docker starts Scout again by itself, so have the script run at every boot. Name any private services Scout needs, and the one machine that may connect to it:
 
 ```bash
 sudo AGENT=10.0.0.5 scripts/fence.sh 10.0.0.6:8080    # 10.0.0.6:8080 could be SearXNG
 ```
 
-By default only the machine itself can connect to Scout. To let your Agent's machine in, change `127.0.0.1` in `compose.yaml` to this machine's own address.
+By default only the machine itself can connect to Scout. To let your Agent's machine in, set `AGENT`, and change `127.0.0.1` in `compose.yaml` to this machine's own address.
+
+To run it at every boot, straight after Docker starts, save this as `/etc/systemd/system/scout-fence.service` with your own paths and addresses. Then run `sudo systemctl enable scout-fence`.
+
+```ini
+[Unit]
+After=docker.service
+
+[Service]
+Type=oneshot
+Environment=AGENT=10.0.0.5
+ExecStart=/home/you/scout/scripts/fence.sh 10.0.0.6:8080
+
+[Install]
+WantedBy=multi-user.target
+```
 
 The script covers IPv4, and Docker gives containers no IPv6 unless you turn it on. Neither Scout nor the script can tell your other public addresses from anyone else's. If your router forwards ports to devices on your network, block those too.
 
