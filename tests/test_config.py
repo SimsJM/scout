@@ -1,5 +1,6 @@
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -7,10 +8,16 @@ from scout.config import ConfigError, load
 
 TOKEN = "a" * 32
 ENV = {"SCOUT_TOKEN_ADA": TOKEN}
+TELEGRAM = {"agents": '{ ada = { channel = "telegram" } }'}
+APPROVER = {"agents": '{ ada = { channel = "approver" } }'}
 
 
 def write(tmp_path, cert_dir, **changes):
-    values = {"listen": '"127.0.0.1"', "port": "8443", "agents": '["ada"]'} | changes
+    values = {
+        "listen": '"127.0.0.1"',
+        "port": "8443",
+        "agents": "{ ada = {} }",
+    } | changes
     values |= {
         "cert": f'"{cert_dir}/cert.pem"',
         "key": f'"{cert_dir}/key.pem"',
@@ -35,14 +42,44 @@ def test_good_config(tmp_path, cert):
         ({"port": "true"}, ENV, "port must be"),
         ({"port": "70000"}, ENV, "port must be"),
         ({"prot": "1"}, ENV, "unknown setting: prot"),
-        ({"agents": "[]"}, ENV, "agents must be"),
-        ({"agents": '["Ada!"]'}, ENV, "agents must be"),
-        ({"agents": '["ada", "ada"]'}, ENV, "agents must be"),
+        ({"agents": "{}"}, ENV, "each Agent needs"),
+        ({"agents": '["ada"]'}, ENV, "each Agent needs"),
+        ({"agents": "{ Ada = {} }"}, ENV, "each Agent needs"),
+        ({"agents": '{ ada = "telegram" }'}, ENV, "each Agent needs"),
+        (
+            {"agents": "{ ada = { chanel = 1 } }"},
+            ENV,
+            "unknown setting for ada: chanel",
+        ),
+        ({"agents": '{ ada = { channel = "email" } }'}, ENV, "channel must be one of"),
+        ({"agents": '{ ada = { channel = "in-agent" } }'}, ENV, "not a safeguard"),
+        ({"approval_seconds": "5"}, ENV, "approval_seconds must be"),
+        ({"sites": "1"}, ENV, "sites must be"),
+        ({"telegram": "1"}, ENV, "telegram must be a section"),
+        (TELEGRAM, ENV, "owner"),
+        (TELEGRAM | {"telegram": '{ owner = "me" }'}, ENV, "owner"),
+        (TELEGRAM | {"telegram": "{ owner = 7 }"}, ENV, "SCOUT_TELEGRAM_TOKEN"),
+        (APPROVER, ENV, "https://"),
+        (APPROVER | {"approver": '{ url = "http://a.example/" }'}, ENV, "https://"),
+        (
+            APPROVER | {"approver": '{ url = "https://a.example/" }'},
+            ENV,
+            "SCOUT_APPROVER_TOKEN",
+        ),
+        (
+            APPROVER | {"approver": '{ url = "https://a.example/", ca = "/nope.pem" }'},
+            ENV,
+            "Approver's certificate",
+        ),
         ({"cert": '"/nope.pem"'}, ENV, "certificate"),
         ({"port": "= ="}, ENV, "not valid TOML"),
         ({}, {}, "SCOUT_TOKEN_ADA"),
         ({}, {"SCOUT_TOKEN_ADA": "short"}, "SCOUT_TOKEN_ADA"),
-        ({"agents": '["ada", "bob"]'}, ENV | {"SCOUT_TOKEN_BOB": TOKEN}, "same token"),
+        (
+            {"agents": "{ ada = {}, bob = {} }"},
+            ENV | {"SCOUT_TOKEN_BOB": TOKEN},
+            "same token",
+        ),
     ],
 )
 def test_bad_config(tmp_path, cert, changes, env, message):
@@ -60,3 +97,46 @@ def test_missing_file_stops_start_up_with_a_message(tmp_path):
     assert run.returncode == 2
     assert run.stderr.startswith("Scout can't start: ")
     assert "Traceback" not in run.stderr
+
+
+def test_each_agent_has_its_own_channel(tmp_path, cert):
+    both = {
+        "agents": '{ ada = { channel = "telegram" }, bob = { channel = "approver" }, cy = {} }',
+        "telegram": "{ owner = 7 }",
+        "approver": '{ url = "https://a.example/ask" }',
+    }
+    env = {f"SCOUT_TOKEN_{n}": n * 32 for n in ("ADA", "BOB", "CY")}
+    env |= {"SCOUT_TELEGRAM_TOKEN": "t" * 40, "SCOUT_APPROVER_TOKEN": "p" * 40}
+    config = load(write(tmp_path, cert, **both), env)
+    assert config.channels == {"ada": "telegram", "bob": "approver", "cy": "none"}
+    assert config.telegram_owner == 7
+    assert "tttt" not in repr(config)
+    assert "pppp" not in repr(config)
+
+
+def test_the_example_config_loads(tmp_path, cert):
+    text = (
+        Path("scout.example.toml")
+        .read_text()
+        .replace('"cert.pem"', f'"{cert}/cert.pem"')
+    )
+    path = tmp_path / "scout.toml"
+    path.write_text(text.replace('"key.pem"', f'"{cert}/key.pem"'))
+    config = load(path, ENV | {"SCOUT_TELEGRAM_TOKEN": "t" * 40})
+    assert config.channels == {"ada": "telegram"}
+
+
+def test_listing_and_forgetting_always_allowed_sites(tmp_path, cert):
+    sites = tmp_path / "sites.json"
+    sites.write_text('{"ada": ["argos.co.uk", "ikea.com"]}')
+    path = write(tmp_path, cert, sites=f'"{sites}"')
+
+    def scout(*args):
+        run = [sys.executable, "-m", "scout", *args, path]
+        done = subprocess.run(run, capture_output=True, text=True, check=False, env=ENV)
+        return done.returncode, done.stdout.strip()
+
+    assert scout("sites") == (0, "ada: argos.co.uk, ikea.com")
+    assert scout("forget", "ada", "ikea.com") == (0, "Forgotten.")
+    assert scout("forget", "ada", "ikea.com")[0] == 1
+    assert scout("sites") == (0, "ada: argos.co.uk")

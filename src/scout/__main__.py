@@ -1,4 +1,9 @@
-"""Start Scout: python -m scout [scout.toml]"""
+"""Start Scout, or change its always-allowed sites.
+
+python -m scout [scout.toml]
+python -m scout sites [scout.toml]                      list the sites the Owner always allows
+python -m scout forget <agent> <site> [scout.toml]      ask about that site again
+"""
 
 import asyncio
 import logging
@@ -8,13 +13,25 @@ import sys
 import uvicorn
 from camoucat.async_api import AsyncCamoucat
 
+from scout.approvals import Approvals, Approver, Sites, Telegram
 from scout.browser import HOP_GUARD, PROXY_ONLY, Browser, wait_for_hop_guard
 from scout.config import Config, ConfigError, load
 from scout.egress import EgressProxy
 from scout.server import make_app
 
 
+def make_approvals(config: Config) -> tuple[Approvals, Telegram | None]:
+    telegram = None
+    if config.telegram_token:
+        telegram = Telegram(config.telegram_token, config.telegram_owner)
+    approver = Approver(config.approver_url, config.approver_token, config.approver_ca)
+    channels = {"none": None, "telegram": telegram, "approver": approver}
+    per_agent = {agent: channels[name] for agent, name in config.channels.items()}
+    return Approvals(Sites(config.sites), per_agent, config.approval_seconds), telegram
+
+
 async def serve(config: Config) -> None:
+    approvals, telegram = make_approvals(config)
     async with (
         EgressProxy() as proxy,
         AsyncCamoucat(
@@ -32,7 +49,7 @@ async def serve(config: Config) -> None:
         await wait_for_hop_guard(camoufox)
         server = uvicorn.Server(
             uvicorn.Config(
-                make_app(config, Browser(camoufox)),
+                make_app(config, Browser(camoufox, approvals)),
                 host=config.listen,
                 port=config.port,
                 ssl_certfile=config.cert,
@@ -47,7 +64,12 @@ async def serve(config: Config) -> None:
             crashed = server.should_exit = True
 
         camoufox.on("disconnected", stop)
-        await server.serve()
+        listening = asyncio.create_task(telegram.listen()) if telegram else None
+        try:
+            await server.serve()
+        finally:
+            if listening:
+                listening.cancel()
         if crashed:
             raise SystemExit("Scout stopped: the browser crashed.")
 
@@ -55,11 +77,32 @@ async def serve(config: Config) -> None:
 def main() -> int:
     logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(message)s")
     logging.getLogger("scout").setLevel(logging.INFO)
+    command, *rest = sys.argv[1:] or ["scout.toml"]
+    if command == "sites" and len(rest) <= 1:
+        path = rest[0] if rest else "scout.toml"
+    elif command == "forget" and len(rest) in (2, 3):
+        path = rest[2] if len(rest) == 3 else "scout.toml"
+    elif command.startswith("-") or rest:
+        print(__doc__, file=sys.stderr)
+        return 2
+    else:
+        path = command
     try:
-        config = load(sys.argv[1] if len(sys.argv) > 1 else "scout.toml", os.environ)
+        config = load(path, os.environ)
     except ConfigError as e:
         print(f"Scout can't start: {e}", file=sys.stderr)
         return 2
+    sites = Sites(config.sites)
+    if command == "sites":
+        for agent, allowed in sites.load().items():
+            print(f"{agent}: {', '.join(allowed) or 'none'}")
+        return 0
+    if command == "forget":
+        gone = sites.remove(rest[0], rest[1])
+        print(
+            "Forgotten." if gone else f"{rest[1]} isn't always allowed for {rest[0]}."
+        )
+        return 0 if gone else 1
     asyncio.run(serve(config))
     return 0
 

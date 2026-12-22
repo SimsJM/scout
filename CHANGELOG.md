@@ -6,6 +6,7 @@ All notable changes to Scout are listed here. The format follows [Keep a Changel
 
 ### Added
 
+- Approvals, on Telegram or through an Approver: open once, always allow this site, or deny. No answer counts as no. `python -m scout sites` lists the always-allowed sites and `forget` removes one.
 - The walking skeleton: an MCP server over HTTPS, with a token and a separate browser session for each Agent. Its one tool, `read`, returns a page's text and visible links.
 - The homepage rule, `is_homepage(url)`, with a vendored Public Suffix List.
 - A block test, and a Docker image to run it in. Camoufox reached 28 of 29 UK sites from Docker.

@@ -7,6 +7,7 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from scout.browser import (
+    _NORMALISE,
     MAX_PAGES,
     SESSION_IDLE,
     Browser,
@@ -57,6 +58,8 @@ class Page:
         pass
 
     async def evaluate(self, script, limits):
+        if script == _NORMALISE:
+            return limits if limits.startswith("http") else ""
         links = [["Sale", URL + "sale"]]
         return {
             "url": self.lands_on,
@@ -68,6 +71,21 @@ class Page:
 
     async def close(self):
         self.closed = True
+
+
+class Owner:
+    """Approvals, from an Owner who says yes to these URLs and no to the rest."""
+
+    def __init__(self, *yes, always=()):
+        self.yes, self.always, self.asked = yes, always, []
+        self.sites = self
+
+    def allows(self, agent, url):
+        return url in self.always
+
+    async def ask(self, ask):
+        self.asked.append((ask.agent, ask.action, ask.url, ask.reason))
+        return ask.url in self.yes
 
 
 class Camoufox:
@@ -97,7 +115,7 @@ class Camoufox:
 
 
 def read(page):
-    return asyncio.run(Browser(Camoufox(page)).read("ada", URL))
+    return asyncio.run(Browser(Camoufox(page), Owner()).read("ada", URL))
 
 
 @pytest.mark.parametrize("reloads", [0, 1])
@@ -179,13 +197,13 @@ def test_a_crashed_browser_is_a_read_error():
             raise PlaywrightError("Target closed")
 
     with pytest.raises(ReadError, match="Target closed"):
-        asyncio.run(Browser(Crashed()).read("ada", URL))
+        asyncio.run(Browser(Crashed(), Owner()).read("ada", URL))
 
 
 def test_every_request_is_logged_with_its_full_url(caplog):
     caplog.set_level(logging.INFO, "scout")
     camoufox = Camoufox()
-    asyncio.run(Browser(camoufox).session("ada"))
+    asyncio.run(Browser(camoufox, Owner()).session("ada"))
     for url in ("https://evil.com/?q=secret", "data:text/plain,x"):
         camoufox.handlers["request"](type("Request", (), {"url": url}))
     assert caplog.messages == ["request agent=ada url=https://evil.com/?q=secret"]
@@ -203,7 +221,7 @@ def test_only_a_few_pages_open_at_once():
             open_now -= 1
 
     async def go():
-        browser = Browser(Camoufox(Slow()))
+        browser = Browser(Camoufox(Slow()), Owner())
         await asyncio.gather(*(browser.read("ada", URL) for _ in range(20)))
 
     asyncio.run(go())
@@ -226,7 +244,7 @@ def test_page_text_cannot_break_out_of_a_link():
 
 def test_each_agent_keeps_its_own_browser_session():
     async def go():
-        browser = Browser(Camoufox())
+        browser = Browser(Camoufox(), Owner())
         ada, again, bob = await asyncio.gather(
             *(browser.session(a) for a in ("ada", "ada", "bob"))
         )
@@ -262,18 +280,18 @@ def test_each_agent_keeps_its_own_browser_session():
     ],
 )
 def test_the_provenance_rule(url, here, opens):
-    session = Session(None, {"https://shop.com/a?b=1#c", "http://plain.com/a"})
+    session = Session(None, seen={"https://shop.com/a?b=1#c", "http://plain.com/a"})
     assert session.may_open(url, here) is opens
 
 
 def test_links_on_a_page_open_afterwards_for_that_agent_only():
     async def go():
-        browser = Browser(Camoufox(Page()))
-        with pytest.raises(ReadError, match="Approval"):
+        browser = Browser(Camoufox(Page()), Owner())
+        with pytest.raises(ReadError, match="didn't approve"):
             await browser.read("ada", URL + "sale")
         await browser.read("ada", URL)
         await browser.read("ada", URL + "sale")
-        with pytest.raises(ReadError, match="Approval"):
+        with pytest.raises(ReadError, match="didn't approve"):
             await browser.read("bob", URL + "sale")
 
     asyncio.run(go())
@@ -282,11 +300,11 @@ def test_links_on_a_page_open_afterwards_for_that_agent_only():
 def test_seen_urls_expire_with_the_session(monkeypatch):
     async def go():
         camoufox = Camoufox(Page())
-        browser = Browser(camoufox)
+        browser = Browser(camoufox, Owner())
         await browser.read("ada", URL)
         later = time.monotonic() + SESSION_IDLE + 1
         monkeypatch.setattr(time, "monotonic", lambda: later)
-        with pytest.raises(ReadError, match="Approval"):
+        with pytest.raises(ReadError, match="didn't approve"):
             await browser.read("ada", URL + "sale")
         assert (camoufox.contexts, camoufox.closed) == (2, 1)  # cookies went too
 
@@ -332,7 +350,7 @@ def test_the_gate_stops_top_level_loads(navigation, parent, url, stopped):
 
     async def go():
         camoufox, route = Camoufox(), Route()
-        await Browser(camoufox).session("ada")
+        await Browser(camoufox, Owner()).session("ada")
         await camoufox.gate(route)
         return route.done
 
@@ -344,8 +362,8 @@ def test_the_gate_stops_top_level_loads(navigation, parent, url, stopped):
     [
         ("https://shop.argos.co.uk/en", "opened"),
         ("https://sainsburys.co.uk/", "opened"),
-        ("https://evil.com/?q=1", "redirected to evil.com"),
-        ("//evil.com/a", "redirected to evil.com"),
+        ("https://evil.com/?q=1", "evil.com: the Owner didn't"),
+        ("//evil.com/a", "evil.com: the Owner didn't"),
         (
             "https://queue.argos.co.uk/",
             "too many redirects",
@@ -409,3 +427,60 @@ def test_scout_waits_for_the_hop_guard(errors, starts):
     else:
         with pytest.raises(RuntimeError, match="hop guard"):
             asyncio.run(wait)
+
+
+def test_an_approved_url_opens_once():
+    async def go():
+        owner = Owner(URL + "x?q=1")
+        browser = Browser(Camoufox(Page()), owner)
+        assert "Hello" in await browser.read(
+            "ada", URL + "x?q=1", "looking for a kettle"
+        )
+        assert owner.asked == [("ada", "open", URL + "x?q=1", "looking for a kettle")]
+        await browser.read("ada", URL + "x?q=1")
+        assert len(owner.asked) == 2  # asked again: once means once
+        assert (await browser.session("ada")).once == set()
+
+    asyncio.run(go())
+
+
+def test_an_always_allowed_site_opens_without_asking():
+    owner = Owner(always=[URL + "x?q=1"])
+    asyncio.run(Browser(Camoufox(Page()), owner).read("ada", URL + "x?q=1"))
+    assert owner.asked == []
+
+
+@pytest.mark.parametrize(
+    "url", ["file:///etc/passwd", "javascript:alert(1)", "nonsense", ""]
+)
+def test_the_owner_is_never_asked_about_something_that_is_not_a_web_page(url):
+    owner = Owner(url)
+    with pytest.raises(ReadError, match="isn't a web address"):
+        asyncio.run(Browser(Camoufox(Page()), owner).read("ada", url))
+    assert owner.asked == []
+
+
+def test_an_approved_url_that_redirects_needs_another_approval():
+    first, second = "https://a.com/x", "https://b.com/y"
+
+    class Hops(Page):
+        async def goto(self, url, **options):
+            if url == first:
+                request = type("R", (), {"is_navigation_request": lambda self: True})()
+                request.frame = self.main_frame
+                response = type(
+                    "R", (), {"status": 302, "url": url, "request": request}
+                )()
+                response.headers = {"location": second}
+                self.note(response)
+                raise PlaywrightError("Page.goto: NS_ERROR_ABORT")
+            self.lands_on = url
+
+    for owner, opens in ((Owner(first, second), True), (Owner(first), False)):
+        reading = Browser(Camoufox(Hops()), owner).read("ada", first)
+        if opens:
+            assert second in asyncio.run(reading)
+        else:
+            with pytest.raises(ReadError, match="b.com: the Owner didn't"):
+                asyncio.run(reading)
+        assert [url for _, _, url, _ in owner.asked] == [first, second]

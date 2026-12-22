@@ -19,7 +19,7 @@ class FakeBrowser:
     def __init__(self):
         self.reads = []
 
-    async def read(self, agent, url):
+    async def read(self, agent, url, reason):
         self.reads.append((agent, url))
         if url == "https://broken.com/":
             raise ReadError("Not read: it stayed blank.")
@@ -30,7 +30,7 @@ class FakeBrowser:
 async def running(tmp_path, cert):
     path = tmp_path / "scout.toml"
     path.write_text(
-        f'listen = "127.0.0.1"\nport = 8443\nagents = ["ada", "bob"]\n'
+        f'listen = "127.0.0.1"\nport = 8443\nagents = {{ ada = {{}}, bob = {{}} }}\n'
         f'cert = "{cert}/cert.pem"\nkey = "{cert}/key.pem"\n'
     )
     config, browser = load(path, ENV), FakeBrowser()
