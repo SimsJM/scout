@@ -81,7 +81,13 @@ def test_a_product_with_an_offer_comes_first():
 
 
 def test_a_page_cannot_flood_the_agent():
-    offers = [{"price": 1, "seller": "x" * 9_999}] * 999 + ["junk", None]
+    offers = [{"price": n, "seller": "x" * 9_999} for n in range(999)] + ["junk", None]
     found = find_product([json.dumps(KETTLE | {"offers": offers})])
     assert len(found["offers"]) == 20
     assert len(found["offers"][0]["seller"]) == 200
+
+
+def test_the_same_offer_listed_twice_is_shown_once():
+    offer = {"price": "0.79", "priceCurrency": "GBP", "availability": "InStock"}
+    block = json.dumps({"@type": "Product", "name": "Box", "offers": [offer, offer]})
+    assert len(find_product([block])["offers"]) == 1

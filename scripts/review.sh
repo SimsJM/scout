@@ -70,7 +70,7 @@ review() {
     printf '%s' "$context" |
       jq -Rs --arg model "$model" --arg prompt "$prompt" \
         '{model: $model, stream: false, messages: [{role: "system", content: $prompt}, {role: "user", content: .}]}' |
-      curl -sS --fail-with-body --max-time 900 --retry 5 --retry-delay 60 -H 'Content-Type: application/json' -d @- "$OLLAMA_HOST/api/chat" |
+      curl -sS --fail-with-body --max-time 600 --retry 5 --retry-delay 60 --retry-max-time 500 -H 'Content-Type: application/json' -d @- "$OLLAMA_HOST/api/chat" |
       jq -er '.message.content | select(length > 0)'
   ) || { echo "$model: review failed, nothing posted" >&2; return 1; }
 
