@@ -22,6 +22,12 @@ All notable changes to Scout are listed here. The format follows [Keep a Changel
 - `scripts/review.sh`, which asks two other AI models to review a pull request.
 - Decision records 0001 to 0004.
 
+### Changed
+
+- The README explains Scout's words and tools before the install steps, and uses the glossary's terms throughout. It also says why Scout exists, with a diagram of how a request travels.
+- A redirect through another site and back to the first one no longer needs a second Approval. Shopify shops do this. The site in the middle still needs one.
+- `read` lists links from the main part of a page first, so a shop's menus can't crowd out its products.
+
 ### Security
 
 - The provenance rule: a page opens only if it's a homepage, a Seen URL or on the same site. It covers redirects, scripts, meta refresh, forms and new tabs. A small browser extension stops redirects to another host, because Playwright can't, and Scout won't start without it.

@@ -68,6 +68,7 @@ TRAPS = """traps <h1>Kettles</h1>
 <button onclick="document.title='BAD'"><img alt="Place order" width=20 height=20></button>
 <label for=s>Friendly</label><input type=submit id=s form=f value=x>
 <div style="height:5000px"></div>"""
+MENUS = "<a href=/menu>menu</a> " * 300 + "<main><a href=/kettle>Kettle</a></main>"
 PRODUCT = """kettle<script type="application/ld+json">
 {"@type": "Product", "name": "Kettle", "offers": {"price": "9.99", "availability": "InStock"}}
 </script>"""
@@ -85,7 +86,9 @@ def respond(host, path):
         code = path[1:] if path in ("/302", "/307") else "301"
         return f"HTTP/1.1 {code} Moved\r\nLocation: {REDIRECTS[path]}\r\n", ""
     body = PAGES.get(
-        path, {"/product": PRODUCT, "/traps": TRAPS}.get(path) or f"{host} says fine"
+        path,
+        {"/product": PRODUCT, "/traps": TRAPS, "/menus": MENUS}.get(path)
+        or f"{host} says fine",
     )
     if path == "/" and host == "good-scout.com":
         links = [
@@ -94,6 +97,7 @@ def respond(host, path):
             *FILES,
             "/product",
             "/traps",
+            "/menus",
             "https://evil-scout.com/seen",
         ]
         body = "home " + "".join(f"<a href='{u}'>{u}</a><br>" for u in links) + HIDDEN
@@ -204,6 +208,8 @@ def test_the_gates(cert, monkeypatch):
 
         for path in FILES:
             assert f"from {path}" in await browser.read("ada", GOOD + path)
+        # The menus alone would use up the limit on links.
+        assert f"{GOOD}/kettle" in await browser.read("ada", f"{GOOD}/menus")
         product = await browser.product("ada", f"{GOOD}/product")
         assert product["offers"][0]["price"] == 9.99
         with pytest.raises(ReadError, match="no product data"):

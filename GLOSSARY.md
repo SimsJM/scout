@@ -9,7 +9,7 @@ The browsing server: one fenced machine that holds the browser and exposes it to
 _Avoid_: browser agent, crawler, scraper
 
 **Agent**:
-The AI assistant that calls Scout's tools on a person's behalf. Scout never trusts it with anything the person hasn't approved.
+The AI assistant that calls Scout's tools on the Owner's behalf. Scout never trusts it with anything the Owner hasn't approved.
 _Avoid_: client, bot, LLM
 
 **Owner**:
@@ -23,12 +23,16 @@ The Owner's yes or no to something Scout won't do alone, such as opening an unse
 _Avoid_: elicitation, confirmation, permission prompt
 
 **Approval channel**:
-Where Scout asks the Owner for an Approval, set per Agent in config: inside the Agent's own app, a Telegram or Slack bot the Agent can't read or answer, or an Approver.
+Where Scout asks the Owner for an Approval, set per Agent in config: a Telegram or Slack bot the Agent can't read or answer, or an Approver. Never the Agent's own app, where a hijacked Agent could answer for the Owner.
 _Avoid_: notifier, approval UI
 
 **Approver**:
 An outside service that asks the Owner for Scout and returns yes or no. Scout sends it only structured facts (which Agent, which URL, why); the Approver writes the words the Owner sees.
 _Avoid_: approval agent, gatekeeper
+
+**Fence**:
+Firewall rules on Scout's machine, put up by `scripts/fence.sh`, that let it reach the internet but not the Owner's network.
+_Avoid_: firewall (on its own), sandbox
 
 ## The web
 
@@ -37,7 +41,7 @@ A URL the Agent was shown by Scout: a search result, or a link on a page Scout r
 _Avoid_: trusted URL, allowed URL
 
 **Provenance rule**:
-Scout opens a URL without an Approval only if it's a Seen URL or a site's homepage. It's what stops an Agent leaking data inside a URL it made up.
+Scout opens a URL without an Approval only if it's a Seen URL, a site's homepage or on a site the Owner always allows. A page may also move to its own site, or be redirected back to the site it started from. It's what stops an Agent leaking data inside a URL it made up.
 _Avoid_: allowlist, URL filter
 
 **Search provider**:

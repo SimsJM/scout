@@ -533,6 +533,43 @@ def test_an_approved_url_that_redirects_needs_another_approval():
         assert [url for _, _, url, _ in owner.asked] == [first, second]
 
 
+@pytest.mark.parametrize(
+    ("last", "approved", "asked", "opens"),
+    [
+        ("https://www.a.com/x?code=1", ["https://a.com/x", "https://b.com/y"], 2, True),
+        # The Agent's own URL, and any other site, still need an Approval.
+        ("https://a.com/x?code=1", [], 1, False),
+        ("https://c.com/z", ["https://a.com/x", "https://b.com/y"], 3, False),
+        ("https://a.com.evil.com/z", ["https://a.com/x", "https://b.com/y"], 3, False),
+    ],
+)
+def test_a_redirect_back_to_the_first_site_needs_no_approval(
+    last, approved, asked, opens
+):
+    hops = {"https://a.com/x": "https://b.com/y", "https://b.com/y": last}
+
+    class Hops(Page):
+        async def goto(self, url, **options):
+            if url not in hops:
+                self.lands_on = url
+                return
+            request = type("R", (), {"is_navigation_request": lambda self: True})()
+            request.frame = self.main_frame
+            response = type("R", (), {"status": 302, "url": url, "request": request})()
+            response.headers = {"location": hops[url]}
+            self.note(response)
+            raise PlaywrightError("Page.goto: NS_ERROR_ABORT")
+
+    owner = Owner(*approved)
+    reading = Browser(Camoufox(Hops()), owner).read("ada", "https://a.com/x")
+    if opens:
+        assert last in asyncio.run(reading)
+    else:
+        with pytest.raises(ReadError, match="the Owner didn't"):
+            asyncio.run(reading)
+    assert len(owner.asked) == asked
+
+
 def test_search_results_become_seen_urls():
     async def search(agent, query):
         return [
