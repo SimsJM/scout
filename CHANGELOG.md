@@ -6,6 +6,8 @@ All notable changes to Scout are listed here. The format follows [Keep a Changel
 
 ### Added
 
+- A Docker image with its base images pinned by digest, `compose.yaml`, and `scripts/fence.sh`, a firewall for the machine it runs on.
+- Install steps, a security policy and a threat model.
 - An injection suite: 8 hostile pages and a scripted, fully hijacked Agent. 0 of 8 got past a gate.
 - `open`, `snapshot`, `click`, `type`, `select`, `scroll` and `back`, on one open page for each Agent. `click` refuses anything that submits, pays or orders. `type` refuses password, card and code fields, and needs an Approval showing the exact text.
 - `product`, which returns a product's price, stock and seller from the shop's own JSON-LD.

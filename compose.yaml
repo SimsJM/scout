@@ -1,0 +1,24 @@
+# Set-up steps are in README.md. The firewall in scripts/fence.sh is part of the setup.
+services:
+  scout:
+    build: .
+    command: ["scout.toml"]
+    init: true
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/data
+    ports:
+      - "127.0.0.1:8443:8443"  # to let another machine in, use this machine's own address here
+    networks: [scout]
+    dns: [1.1.1.1, 9.9.9.9]  # the fence blocks a DNS server on your own network
+    shm_size: 1gb
+    mem_limit: 4gb
+    pids_limit: 1000
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+networks:
+  scout:
+    driver_opts:
+      com.docker.network.bridge.name: scout0  # the name scripts/fence.sh uses

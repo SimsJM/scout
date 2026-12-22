@@ -14,9 +14,11 @@ if [ -z "${OLLAMA_HOST:-}" ] && [ -f .env ]; then . ./.env; fi
 : "${OLLAMA_HOST:?set OLLAMA_HOST in the environment or .env}"
 models=(deepseek-v4.1-flash:cloud kimi-k3:cloud)
 
-git fetch -q origin main "pull/$pr/head"
+# Compare with the branch the PR merges into, so a stack of PRs is reviewed one at a time.
+base=$(gh pr view "$pr" --json baseRefName --jq .baseRefName)
+git fetch -q origin "$base" "pull/$pr/head"
 head=$(git ls-remote origin "refs/pull/$pr/head" | cut -f1)
-diff=$(git diff "origin/main...$head" -- . ':!uv.lock' ':!*.dat')
+diff=$(git diff "origin/$base...$head" -- . ':!uv.lock' ':!*.dat')
 [ -n "$diff" ] || { echo "PR $pr has no diff to review" >&2; exit 1; }
 
 # The reviewers see whole files, the file list and the PR's own description. With only a diff, they
@@ -27,7 +29,7 @@ context=$(
   printf '\n# Every file in the repo\n'
   git ls-tree -r --name-only "$head"
   printf '\n# The diff to review\n%s\n' "$diff"
-  git diff --name-only --diff-filter=d "origin/main...$head" -- . ':!uv.lock' ':!*.dat' |
+  git diff --name-only --diff-filter=d "origin/$base...$head" -- . ':!uv.lock' ':!*.dat' |
     while IFS= read -r file; do
       printf '\n# Full file after the change: %s\n' "$file"
       git show "$head:$file"
