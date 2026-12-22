@@ -6,6 +6,7 @@ All notable changes to Scout are listed here. The format follows [Keep a Changel
 
 ### Added
 
+- `open`, `snapshot`, `click`, `type`, `select`, `scroll` and `back`, on one open page for each Agent. `click` refuses anything that submits, pays or orders. `type` refuses password, card and code fields, and needs an Approval showing the exact text.
 - `product`, which returns a product's price, stock and seller from the shop's own JSON-LD.
 - `read` handles PDFs, in a separate process with time and memory limits.
 - One site is loaded once at a time, at least 3 seconds apart.

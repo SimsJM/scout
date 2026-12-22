@@ -4,7 +4,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager, suppress
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -13,6 +13,7 @@ from urllib.parse import urljoin, urlsplit
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
+from scout import verbs
 from scout.approvals import Ask
 from scout.homepage import is_homepage, same_site, site_of
 from scout.pdf import MAX_BYTES, PdfError, pdf_text
@@ -25,6 +26,7 @@ MAX_LINKS = 200
 MAX_URL = 2_000  # longer links are left out
 MAX_PAGES = 4  # open at once, across all Agents
 MAX_HOPS = 10
+MAX_TYPED = 500
 MIN_GAP = 3  # seconds between loads of one site
 SESSION_IDLE = (
     60 * 60
@@ -81,6 +83,8 @@ _NORMALISE = """(text) => {
   } catch { return ''; }
 }"""
 
+_SCROLL = "way => scrollBy(0, way * innerHeight * 0.9)"
+
 _HAS_TEXT = "() => document.body && document.body.innerText.trim().length > 0"
 
 
@@ -109,6 +113,9 @@ class Session:
     seen: set[str] = field(default_factory=set)
     once: set[str] = field(default_factory=set)  # approved for the read under way
     used: float = field(default_factory=time.monotonic)
+    tab: object = None  # the page that open left open, for click and the other verbs
+    found: dict = field(default_factory=dict)  # what the Agent was last shown on it
+    acting: asyncio.Lock = field(default_factory=asyncio.Lock)
     downloads: dict = field(
         default_factory=dict
     )  # page -> a future, if we expect a file from it
@@ -122,6 +129,20 @@ class Session:
         if url.startswith("https:") and f"http{url[5:]}" in shown:
             return True
         return self.always(url)
+
+
+@contextmanager
+def _explained():
+    """Turn the browser's errors into messages for the Agent."""
+    try:
+        yield
+    except PlaywrightTimeout as e:
+        raise ReadError("Not read: the page took too long.") from e
+    except PlaywrightError as e:
+        for code, meaning in _PROXY_ERRORS.items():
+            if code in e.message:
+                raise ReadError(f"Not read: {meaning}") from e
+        raise ReadError(f"Not read: {e.message.splitlines()[0]}") from e
 
 
 class Pace:
@@ -150,11 +171,8 @@ class Browser:
 
     async def session(self, agent: str) -> Session:
         async with self._lock:  # two first calls at once must not make two sessions
+            await self._drop_idle()
             session = self._sessions.get(agent)
-            if session and time.monotonic() - session.used > SESSION_IDLE:
-                del self._sessions[agent]
-                await session.context.close()
-                session = None
             if not session:
                 context = await self._camoufox.new_context(service_workers="block")
                 _log_requests(context, agent)
@@ -169,6 +187,20 @@ class Browser:
             session.used = time.monotonic()
             return session
 
+    async def _drop_idle(self) -> None:
+        for agent, session in list(self._sessions.items()):
+            if time.monotonic() - session.used > SESSION_IDLE:
+                del self._sessions[agent]
+                await session.context.close()
+
+    async def sweep(self) -> None:
+        """Close idle sessions, for as long as Scout runs, so no page is left running."""
+        while True:
+            await asyncio.sleep(60)
+            with suppress(PlaywrightError):
+                async with self._lock:
+                    await self._drop_idle()
+
     async def read(self, agent: str, url: str, reason: str = "") -> str:
         """A page's text and links, or a PDF's text."""
         session, found = await self._visit(agent, url, reason, _extract)
@@ -181,7 +213,7 @@ class Browser:
 
     async def _visit(self, agent: str, url: str, reason: str, extract):
         """Open a URL, asking the Owner if need be, and return the session and what `extract` finds."""
-        try:
+        with _explained():
             session = await self.session(agent)
             once = set()  # the Approvals for this read; they end with it
             for _ in range(MAX_ASKS + 1):
@@ -196,44 +228,156 @@ class Browser:
                         raise ReadError(f"Not read: {host}: {DENIED}") from e
                     once.add(url)
             raise ReadError("Not read: too many redirects that need an Approval.")
-        except PlaywrightTimeout as e:
-            raise ReadError("Not read: the page took too long to load.") from e
-        except PlaywrightError as e:
-            for code, meaning in _PROXY_ERRORS.items():
-                if code in e.message:
-                    raise ReadError(f"Not read: {meaning}") from e
-            raise ReadError(f"Not read: {e.message.splitlines()[0]}") from e
 
     async def _load(self, session: Session, url: str, once: set[str], extract) -> dict:
         if not session.may_open(url) and url not in once:
             raise NeedsApproval(url)
         async with self._pace.turn(url), self._pages:
-            page = await session.context.new_page()
+            tab = Tab(await session.context.new_page(), session)
             session.once |= once
             try:
-                return await _read(page, url, session, extract)
+                found = await _read(tab, url, extract)
+            except BaseException:
+                await tab.close()
+                raise
             finally:
                 session.once -= once
                 session.used = time.monotonic()
-                await page.close()
+        if extract is verbs.find:
+            await self._keep(session, tab, found)
+        else:
+            await tab.close()
+        return found
+
+    async def _keep(self, session: Session, tab, found: dict) -> None:
+        """Make this the page that the verbs act on. One for each Agent."""
+        old, session.tab, session.found = session.tab, tab, found
+        session.seen.update(href for _, href in found["links"])
+        if old and old is not tab:
+            await old.close()
+
+    async def open(self, agent: str, url: str, reason: str = "") -> str:
+        _, found = await self._visit(agent, url, reason, verbs.find)
+        return verbs.to_text(found)
+
+    async def snapshot(self, agent: str) -> str:
+        return await self._act(agent, None)
+
+    async def click(self, agent: str, ref: int) -> str:
+        async def act(session):
+            handle, about = await self._element(session, ref)
+            if why := verbs.why_not_click(about):
+                raise ReadError(f"Not clicked: {why}. Scout leaves that to the Owner.")
+            await handle.click(timeout=5_000)
+
+        return await self._act(agent, act)
+
+    async def select(self, agent: str, ref: int, option: str) -> str:
+        async def act(session):
+            handle, about = await self._element(session, ref)
+            if about["tag"] != "SELECT":
+                raise ReadError("Not selected: that isn't a list.")
+            await handle.select_option(label=option, timeout=5_000)
+
+        return await self._act(agent, act)
+
+    async def scroll(self, agent: str, down: bool = True) -> str:
+        async def act(session):
+            await session.tab.page.evaluate(_SCROLL, 1 if down else -1)
+
+        return await self._act(agent, act)
+
+    async def back(self, agent: str) -> str:
+        async def act(session):
+            await session.tab.page.go_back(
+                wait_until="domcontentloaded", timeout=45_000
+            )
+
+        return await self._act(agent, act)
+
+    async def type(self, agent: str, ref: int, text: str, reason: str = "") -> str:
+        """Type into a field, once the Owner has seen the exact text and said yes."""
+        if not text.isprintable() or not 1 <= len(text) <= MAX_TYPED:
+            raise ReadError(
+                f"Not typed: use 1 to {MAX_TYPED} characters, with no new lines."
+            )
+        with _explained():
+            session = await self.session(agent)
+            async with session.acting:
+                _, before = await self._element(session, ref)
+                tab, url = session.tab, session.tab.page.url
+        if why := verbs.why_not_type(before):
+            raise ReadError(f"Not typed: {why}. Scout leaves that to the Owner.")
+        if not await self._approvals.ask(Ask(agent, "type", url, reason, text)):
+            raise ReadError("Not typed: the Owner didn't approve it.")
+
+        async def act(session):
+            # The Owner may have taken minutes, and approved it for the page as it was.
+            handle, now = await self._element(session, ref)
+            if session.tab is not tab or tab.page.url != url or now != before:
+                raise ReadError(
+                    "Not typed: the page changed while the Owner was being asked."
+                )
+            await handle.fill(text, timeout=5_000)
+
+        return await self._act(agent, act)
+
+    async def _element(self, session: Session, ref: int):
+        if not session.tab:
+            raise ReadError("Open a page first.")
+        handle = await verbs.element(session.found, ref)
+        if not handle:
+            raise ReadError(
+                f"There's no element {ref}. Take a snapshot to see what there is."
+            )
+        return handle, await verbs.describe(handle)
+
+    async def _act(self, agent: str, act) -> str:
+        """Do something on the Agent's open page, then show what the page is now."""
+        with _explained():
+            session = await self.session(agent)
+            async with session.acting:
+                tab = session.tab
+                if not tab:
+                    raise ReadError("Open a page first.")
+                tab.stopped = ""
+                if act:
+                    async with self._pace.turn(tab.page.url):
+                        await act(session)
+                        await tab.page.wait_for_timeout(
+                            500
+                        )  # for the page to start moving
+                        tab = await tab.newest()
+                        await tab.settle()
+                found = await verbs.find(tab.page)
+                session.used = time.monotonic()
+                await self._keep(session, tab, found)
+                text = verbs.to_text(found)
+                if tab.stopped:
+                    text += (
+                        f"\n\nThat led to <{tab.stopped[:MAX_URL]}>, which wasn't opened because it "
+                        "needs the Owner's Approval. To ask for it, use open."
+                    )
+                return text
 
     async def search(self, agent: str, query: str) -> str:
         results = await self._search(agent, query)
-        session = await self.session(agent)
         shown = []
-        async with self._pages:
-            page = await session.context.new_page()
-            try:
-                for title, url, summary in results:
-                    # As the browser writes it, or it wouldn't match when the Agent opens it.
-                    url = await page.evaluate(_NORMALISE, url)
-                    if url and len(url) <= MAX_URL:
-                        shown.append(
-                            f"- [{title.translate(_BRACKETS)}](<{url}>)\n  {summary}"
-                        )
-                        session.seen.add(url)
-            finally:
-                await page.close()
+        with _explained():
+            session = await self.session(agent)
+            async with self._pages:
+                page = await session.context.new_page()
+                try:
+                    for title, url, summary in results:
+                        # As the browser writes it, or it wouldn't match when the Agent opens it.
+                        url = await page.evaluate(_NORMALISE, url)
+                        if url and len(url) <= MAX_URL:
+                            shown.append(
+                                f"- [{title.translate(_BRACKETS)}](<{url}>)\n  {summary}"
+                            )
+                            session.seen.add(url)
+                finally:
+                    await page.close()
         return "\n".join(shown) or "No results."
 
     async def _as_browser_writes(self, session: Session, url: str) -> str:
@@ -277,34 +421,53 @@ async def _gate(route, session: Session, agent: str) -> None:
         try:
             frame = request.frame
             top, here = frame.parent_frame is None, frame.url
+            tab = (
+                session.tab if session.tab and session.tab.page == frame.page else None
+            )
         except PlaywrightError:  # a new tab or window, which has no frame yet
-            top, here = True, ""
+            top, here, tab = True, "", session.tab
         if top and not session.may_open(request.url, here):
             log.warning("needs approval agent=%s url=%s", agent, request.url)
+            if tab:
+                tab.stopped = request.url
             await route.abort("blockedbyclient")
             return
+    _log_request(agent, request.url)
     await route.continue_()
 
 
 def _log_requests(context, agent: str) -> None:
-    """Log full URLs. The egress proxy sees only the site's name when a page uses HTTPS."""
+    """Log what the gate never sees: redirects and WebSockets."""
 
-    def note(url):
-        if not url.startswith(("data:", "blob:")):
-            log.info("request agent=%s url=%s", agent, url)
+    def redirected(request):
+        before = request.redirected_from
+        if not before:
+            return  # the gate logs it
+        if request.is_navigation_request() and _host(before.url) != _host(request.url):
+            return  # the hop guard stopped it
+        _log_request(agent, request.url)
 
-    context.on("request", lambda request: note(request.url))
+    context.on("request", redirected)
     context.on(
-        "page", lambda page: page.on("websocket", lambda socket: note(socket.url))
+        "page",
+        lambda page: page.on(
+            "websocket", lambda socket: _log_request(agent, socket.url)
+        ),
     )
 
 
-async def _read(page, url: str, session: Session, extract) -> dict:
-    tab = Tab(page, session)
+def _log_request(agent: str, url: str) -> None:
+    """Log the full URL. The egress proxy sees only the site's name when a page uses HTTPS."""
+    if not url.startswith(("data:", "blob:")):
+        log.info("request agent=%s url=%s", agent, url)
+
+
+async def _read(tab, url: str, extract) -> dict:
+    page, session = tab.page, tab.session
     url, pdf = await tab.open(url)
     if pdf is not None:
         if extract is not _extract:
-            raise ReadError("Not read: that's a PDF. Use read for its text.")
+            raise ReadError("Not opened: that's a PDF. Use read for its text.")
         try:
             return {"url": url, "links": [], **await pdf_text(pdf, MAX_TEXT)}
         except PdfError as e:
@@ -373,8 +536,27 @@ class Tab:
     """A page, and the redirect the hop guard last stopped on it, for Scout to check."""
 
     def __init__(self, page, session: Session):
-        self.page, self._session, self._hop = page, session, None
+        self.page, self.session, self._hop = page, session, None
+        self.stopped = ""  # the last URL it was kept from opening
+        self._popups = []
         page.on("response", self._note)
+        page.on("popup", lambda popup: self._popups.append(popup))
+
+    async def close(self) -> None:
+        for page in [*self._popups, self.page]:
+            with suppress(PlaywrightError):  # it may have closed itself
+                await page.close()
+
+    async def newest(self) -> "Tab":
+        """The tab a click opened, if it was allowed to load, or this one."""
+        while self._popups:
+            page = self._popups.pop()
+            with suppress(PlaywrightError):
+                await page.wait_for_load_state("domcontentloaded", timeout=10_000)
+            if self.session.may_open(page.url):
+                return Tab(page, self.session)
+            await page.close()
+        return self
 
     def _note(self, response) -> None:
         request = response.request
@@ -388,7 +570,7 @@ class Tab:
 
     async def open(self, url: str) -> tuple[str, bytes | None]:
         """Open a URL, checking each redirect first. Returns the last URL, and the file if a PDF."""
-        downloads = self._session.downloads
+        downloads = self.session.downloads
         for _ in range(MAX_HOPS):
             self._hop = None
             expected = downloads[self.page] = asyncio.get_running_loop().create_future()
@@ -402,12 +584,12 @@ class Tab:
                 return url, None
             except PlaywrightError as e:
                 if "Download is starting" in e.message:
-                    return url, await _file(expected, url, self._session)
+                    return url, await _file(expected, url, self.session)
                 if not self._hop or "NS_ERROR_ABORT" not in e.message:
                     raise
             finally:
                 downloads.pop(self.page, None)
-            if not self._session.may_open(self._hop, url):
+            if not self.session.may_open(self._hop, url):
                 raise NeedsApproval(self._hop)
             url = self._hop
         raise ReadError("Not read: too many redirects.")
@@ -420,13 +602,17 @@ class Tab:
         for _ in range(MAX_HOPS):
             shown = await _settled(self.page)
             hop, here = self._hop, self.page.url
-            if not hop or not self._session.may_open(hop, here):
+            if not hop:
+                return shown
+            if not self.session.may_open(hop, here):
+                self.stopped = hop
                 return shown
             try:
                 await self.open(hop)
             except (
                 NeedsApproval
-            ):  # the page's idea, not the Agent's, so the Owner isn't asked
+            ) as e:  # the page's idea, not the Agent's, so the Owner isn't asked
+                self.stopped = e.url
                 return shown
         return False
 

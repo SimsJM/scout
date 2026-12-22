@@ -48,9 +48,10 @@ async def serve(config: Config) -> None:
         ) as camoufox,
     ):
         await wait_for_hop_guard(camoufox)
+        browser = Browser(camoufox, approvals, Search(config.search))
         server = uvicorn.Server(
             uvicorn.Config(
-                make_app(config, Browser(camoufox, approvals, Search(config.search))),
+                make_app(config, browser),
                 host=config.listen,
                 port=config.port,
                 ssl_certfile=config.cert,
@@ -65,12 +66,14 @@ async def serve(config: Config) -> None:
             crashed = server.should_exit = True
 
         camoufox.on("disconnected", stop)
-        listening = asyncio.create_task(telegram.listen()) if telegram else None
+        tasks = [asyncio.create_task(browser.sweep())]
+        if telegram:
+            tasks.append(asyncio.create_task(telegram.listen()))
         try:
             await server.serve()
         finally:
-            if listening:
-                listening.cancel()
+            for task in tasks:
+                task.cancel()
         if crashed:
             raise SystemExit("Scout stopped: the browser crashed.")
 
