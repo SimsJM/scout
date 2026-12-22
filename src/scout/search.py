@@ -48,12 +48,13 @@ class Search:
         for name, url, token in self._providers:
             log.info("search agent=%s provider=%s query=%s", agent, name, query)
             try:
-                results = await asyncio.to_thread(PROVIDERS[name], query, url, token)
+                found = await asyncio.to_thread(PROVIDERS[name], query, url, token)
+                results = [(plain(t), u, plain(s)) for t, u, s in found[:MAX_RESULTS]]
             except Exception as e:  # noqa: BLE001 - whatever went wrong, try the next one
                 log.warning("search provider=%s failed: %s", name, type(e).__name__)
                 continue
             if results:
-                return [(plain(t), u, plain(s)) for t, u, s in results[:MAX_RESULTS]]
+                return results
         raise SearchError("Not searched: no Search provider returned any results.")
 
 

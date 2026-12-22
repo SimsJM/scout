@@ -24,6 +24,7 @@ RESULTS = {
         }
     },
     "/empty": {"web": {}},
+    "/odd": {"web": {"results": [{"title": None, "url": "https://c.com/"}]}},
 }
 
 
@@ -73,7 +74,7 @@ def test_brave(service):
     assert got == [("/brave", {"q": ["cheap kettle"], "count": ["10"]}, "key")]
 
 
-@pytest.mark.parametrize("first", ["/broken", "/empty", "/search"])
+@pytest.mark.parametrize("first", ["/broken", "/empty", "/search", "/odd"])
 def test_the_next_provider_is_used_when_one_fails(service, first, caplog):
     caplog.set_level("INFO", "scout")
     url, _ = service
