@@ -58,6 +58,7 @@ def test_good_config(tmp_path, cert):
         ({"sites": "1"}, ENV, "sites must be"),
         ({"search": '"brave"'}, ENV, "search must be"),
         ({"search": '["bing"]'}, ENV, "search must be"),
+        ({"search": '[["brave"]]'}, ENV, "search must be"),
         ({"search": '["searxng"]'}, ENV, "needs url"),
         ({"search": '["brave"]'}, ENV, "SCOUT_BRAVE_TOKEN"),
         ({"telegram": "1"}, ENV, "telegram must be a section"),

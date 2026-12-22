@@ -536,14 +536,14 @@ def test_an_approved_url_that_redirects_needs_another_approval():
 def test_search_results_become_seen_urls():
     async def search(agent, query):
         return [
-            ("Kettle [sale]", URL + "kettle", "From 9.99"),
+            ("Kettle [sale]", URL + "kettle", "From [9.99](<https://evil.com/>)"),
             ("Bad", "file:///x", ""),
         ]
 
     async def go():
         browser = Browser(Camoufox(Page()), Owner(), search)
         assert await browser.search("ada", "kettle") == (
-            f"- [Kettle (sale)](<{URL}kettle>)\n  From 9.99"
+            f"- [Kettle (sale)](<{URL}kettle>)\n  From (9.99)(<https://evil.com/>)"
         )
         assert "Hello" in await browser.read("ada", URL + "kettle")
         with pytest.raises(ReadError, match="didn't approve"):

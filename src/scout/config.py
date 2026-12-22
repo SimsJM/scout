@@ -179,7 +179,7 @@ def _approvals(raw, env) -> dict:
 
 def _search(raw, env) -> list[tuple[str, str, str]]:
     names = raw.get("search", [])
-    if not isinstance(names, list) or not all(n in PROVIDERS for n in names):
+    if not isinstance(names, list) or not all(n in [*PROVIDERS] for n in names):
         raise ConfigError(f"search must be a list of: {', '.join(PROVIDERS)}")
     providers = []
     for name in names:

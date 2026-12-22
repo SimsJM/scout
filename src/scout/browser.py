@@ -394,7 +394,7 @@ class Browser:
                         url = await page.evaluate(_NORMALISE, url)
                         if url and len(url) <= MAX_URL:
                             shown.append(
-                                f"- [{title.translate(_BRACKETS)}](<{url}>)\n  {summary}"
+                                f"- [{title.translate(_BRACKETS)}](<{url}>)\n  {summary.translate(_BRACKETS)}"
                             )
                             session.seen.add(url)
                 finally:

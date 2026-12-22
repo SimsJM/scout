@@ -96,3 +96,22 @@ def test_a_bad_query_is_not_sent(service, query):
     with pytest.raises(SearchError, match="1 to 400"):
         search(("searxng", url, ""), query=query)
     assert got == []
+
+
+def test_a_flood_of_searches_waits_its_turn(monkeypatch):
+    running, most = 0, 0
+
+    async def slow(work, *_):
+        nonlocal running, most
+        running, most = running + 1, max(most, running + 1)
+        await asyncio.sleep(0.001)
+        running -= 1
+        return [("t", "https://a.com/", "")]
+
+    async def go():
+        search = Search([("brave", "", "")])
+        monkeypatch.setattr(asyncio, "to_thread", slow)
+        await asyncio.gather(*(search("ada", "q") for _ in range(50)))
+
+    asyncio.run(go())
+    assert most == 4
