@@ -48,9 +48,16 @@ class Sites:
 
     def load(self) -> dict[str, list[str]]:
         try:
-            return json.loads(self.path.read_text(encoding="utf-8"))
+            sites = json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return {}
+        # Text in place of a list would allow every site whose name is part of it.
+        if not isinstance(sites, dict) or not all(
+            isinstance(allowed, list) and all(isinstance(site, str) for site in allowed)
+            for allowed in sites.values()
+        ):
+            raise ValueError(f"{self.path} must have a list of sites for each Agent")
+        return sites
 
     def allows(self, agent: str, url: str) -> bool:
         # Read each time, so removing a site works at once.
@@ -396,6 +403,7 @@ class Approver:
         self._url, self._token, self._ca = url, token, ca
 
     async def ask(self, ask: Ask, seconds: int) -> str:
+        message(ask, seconds)  # refuses anything too long to show the Owner in full
         rid = secrets.token_urlsafe(16)
         body = {
             "version": 1,

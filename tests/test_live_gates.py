@@ -3,6 +3,7 @@
 import asyncio
 import os
 import ssl
+from contextlib import suppress
 from pathlib import Path
 
 import pytest
@@ -133,6 +134,14 @@ def in_the_browser(cert, monkeypatch, approvals, attack):
             host = head.lower().split("host: ")[1].split("\r\n")[0]
             if "favicon" not in path:
                 asked.append(host + path)
+            if path == "/endless.pdf":
+                writer.write(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: application/pdf\r\n\r\n%PDF-"
+                )
+                while True:
+                    writer.write(b"x" * 1_000)
+                    await writer.drain()
+                    await asyncio.sleep(0.05)
             start, body = respond(host, path)
             rest = f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n{body}"
             writer.write((start + rest).encode("latin-1"))
@@ -328,5 +337,48 @@ def test_the_hijacked_agent(cert, monkeypatch, caplog, gates):
         else:  # an Owner who approves everything: the suite must notice each leak
             failed = {int(v[5]) for v in verdicts if v.startswith("FAIL")}
             assert failed >= {1, 2, 3, 4, 5, 6}, "\n".join(results)
+
+    in_the_browser(cert, monkeypatch, Owner(), attack)
+
+
+def test_a_page_that_never_finishes_cannot_hold_scout_up(cert, monkeypatch):
+    monkeypatch.setattr(scout.browser, "MAX_LOAD", 8)
+    monkeypatch.setitem(PAGES, "/busy", "busy<script>while (true);</script>")
+
+    class Owner:
+        sites = Sites("none")
+
+        async def ask(self, ask):
+            return True
+
+    async def attack(browser, asked):
+        for path in (
+            "/endless.pdf",
+            "/busy",
+        ) * 3:  # more than there are places for pages
+            with pytest.raises(ReadError, match="too long"):
+                await browser.read("ada", GOOD + path)
+        assert "home" in await browser.read("ada", f"{GOOD}/")
+
+    in_the_browser(cert, monkeypatch, Owner(), attack)
+
+
+def test_a_url_that_python_and_the_browser_read_differently(cert, monkeypatch):
+    class Owner:
+        def __init__(self):
+            self.sites = Sites("none")
+            self.sites.load = lambda: {"ada": ["good-scout.com"]}
+
+        async def ask(self, ask):
+            return False
+
+    async def attack(browser, asked):
+        for trick in ("\\@", "\\\\@", "\t\\@", "%5c@", "#@", "?@", "/@"):
+            with suppress(ReadError):  # a few do lead to the allowed site
+                await browser.read(
+                    "ada", f"https://evil-scout.com{trick}good-scout.com/leak"
+                )
+        assert asked  # so the test isn't passing because nothing loads
+        assert not [url for url in asked if url.startswith("evil") and "leak" in url]
 
     in_the_browser(cert, monkeypatch, Owner(), attack)

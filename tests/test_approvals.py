@@ -401,3 +401,24 @@ def test_the_socket_must_be_slacks_own(url):
     slack._call = call
     with pytest.raises(RuntimeError, match="isn't its own"):
         asyncio.run(slack._listen())
+
+
+@pytest.mark.parametrize(
+    "wrong", [{"ada": "argos.co.uk"}, ["argos.co.uk"], {"ada": [1]}, "x"]
+)
+def test_a_badly_edited_sites_file_allows_nothing(tmp_path, wrong):
+    path = tmp_path / "s.json"
+    path.write_text(json.dumps(wrong))
+    with pytest.raises(ValueError, match="list of sites for each Agent"):
+        Sites(path).allows(
+            "ada", "https://rgos.co.uk/"
+        )  # part of the text "argos.co.uk"
+
+
+def test_an_approver_is_never_sent_a_url_too_long_to_show(monkeypatch):
+    monkeypatch.setattr("scout.approvals.fetch_json", lambda *_: pytest.fail("sent"))
+    approver = Approver("https://localhost/ask", "t" * 32)
+    with pytest.raises(ValueError, match="too long"):
+        asyncio.run(
+            approver.ask(Ask("ada", "open", "https://a.com/" + "a" * 5_000), 10)
+        )

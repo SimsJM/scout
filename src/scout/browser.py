@@ -26,6 +26,7 @@ MAX_LINKS = 200
 MAX_URL = 2_000  # longer links are left out
 MAX_PAGES = 4  # open at once, across all Agents
 MAX_HOPS = 10
+MAX_LOAD = 120  # seconds for one page, whatever it does
 MAX_TYPED = 500
 MIN_GAP = 3  # seconds between loads of one site
 SESSION_IDLE = (
@@ -62,8 +63,8 @@ _EXTRACT = """([maxText, maxLinks, maxUrl]) => {
 
 _JSON_LD = """() => ({
   url: location.href,
-  blocks: [...document.querySelectorAll('script[type="application/ld+json"]')].slice(0, 50)
-    .map(s => s.textContent).filter(t => t.length < 500000),
+  blocks: [...document.querySelectorAll('script[type="application/ld+json"]')].slice(0, 20)
+    .map(s => s.textContent).filter(t => t.length < 200000),
 })"""
 
 # Firefox settings that keep every connection inside the egress proxy.
@@ -136,7 +137,7 @@ def _explained():
     """Turn the browser's errors into messages for the Agent."""
     try:
         yield
-    except PlaywrightTimeout as e:
+    except (PlaywrightTimeout, TimeoutError) as e:
         raise ReadError("Not read: the page took too long.") from e
     except PlaywrightError as e:
         for code, meaning in _PROXY_ERRORS.items():
@@ -238,7 +239,8 @@ class Browser:
             tab = Tab(await session.context.new_page(), session)
             session.once |= once
             try:
-                found = await _read(tab, url, extract)
+                async with asyncio.timeout(MAX_LOAD):
+                    found = await _read(tab, url, extract)
             except BaseException:
                 await tab.close()
                 raise
@@ -338,7 +340,7 @@ class Browser:
         """Do something on the Agent's open page, then show what the page is now."""
         with _explained():
             session = await self.session(agent)
-            async with session.acting:
+            async with session.acting, asyncio.timeout(MAX_LOAD):
                 tab = session.tab
                 if not tab:
                     raise ReadError("Open a page first.")
@@ -496,7 +498,7 @@ async def _extract(page) -> dict:
 
 async def _extract_product(page) -> dict:
     found = await page.evaluate(_JSON_LD, [])
-    product = find_product(found["blocks"])
+    product = await asyncio.to_thread(find_product, found["blocks"])
     if not product:
         raise ReadError("That page has no product data. Use read for its text.")
     return {"url": found["url"], **product}
@@ -504,7 +506,7 @@ async def _extract_product(page) -> dict:
 
 def _downloaded(session: Session, download) -> None:
     expected = session.downloads.pop(download.page, None)
-    if expected:
+    if expected and not expected.done():
         expected.set_result(download)
     else:  # a page offering files nobody asked for
         task = asyncio.ensure_future(download.cancel())
@@ -519,8 +521,7 @@ async def _file(expected, url: str, session: Session) -> bytes:
             raise ReadError(
                 "Not read: the site redirected somewhere that needs an Approval."
             )
-        # shortcut: the whole file reaches the disk before its size is checked. Cap it in the egress
-        # proxy if a site ever fills the disk this way.
+        # The whole file reaches the disk before its size is checked, but the egress proxy caps it.
         path = Path(await asyncio.wait_for(download.path(), 45))
         return (
             b""
@@ -546,8 +547,10 @@ class Tab:
 
     async def close(self) -> None:
         for page in [*self._popups, self.page]:
-            with suppress(PlaywrightError):  # it may have closed itself
-                await page.close()
+            # It may have closed itself, or be too busy to answer.
+            with suppress(PlaywrightError, TimeoutError):
+                async with asyncio.timeout(10):
+                    await page.close()
 
     async def newest(self) -> "Tab":
         """The tab a click opened, if it was allowed to load, or this one."""

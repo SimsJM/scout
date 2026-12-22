@@ -45,6 +45,10 @@ def site_of(url: str) -> str | None:
         parts = urlsplit(url)
         if parts.scheme not in ("http", "https") or not parts.hostname:
             return None
+        if (
+            "\\" in parts.netloc
+        ):  # browsers read it as a slash, which moves where the host ends
+            return None
         return _registrable_domain(parts.hostname.split(".")) or parts.hostname
     except ValueError:  # not a URL
         return None

@@ -118,6 +118,11 @@ def main() -> int:
         print(f"Scout can't start: {e}", file=sys.stderr)
         return 2
     sites = Sites(config.sites)
+    try:
+        sites.load()
+    except ValueError as e:
+        print(f"Scout can't start: {e}", file=sys.stderr)
+        return 2
     if command == "sites":
         for agent, allowed in sites.load().items():
             print(f"{agent}: {', '.join(allowed) or 'none'}")

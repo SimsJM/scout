@@ -69,9 +69,9 @@ review() {
   findings=$(
     printf '%s' "$context" |
       jq -Rs --arg model "$model" --arg prompt "$prompt" \
-        '{model: $model, stream: false, messages: [{role: "system", content: $prompt}, {role: "user", content: .}]}' |
-      curl -sS --fail-with-body --max-time 600 --retry 5 --retry-delay 60 --retry-max-time 500 -H 'Content-Type: application/json' -d @- "$OLLAMA_HOST/api/chat" |
-      jq -er '.message.content | select(length > 0)'
+        '{model: $model, stream: true, messages: [{role: "system", content: $prompt}, {role: "user", content: .}]}' |
+      curl -sS --fail-with-body --max-time 1800 --retry 5 --retry-delay 60 --retry-max-time 600 -H 'Content-Type: application/json' -d @- "$OLLAMA_HOST/api/chat" |
+      jq -ers 'if last.done then map(.message.content // "") | add | select(length > 0) else empty end'
   ) || { echo "$model: review failed, nothing posted" >&2; return 1; }
 
   # The zero-width space stops an "@name" in the review from notifying a stranger.
