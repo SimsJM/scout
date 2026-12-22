@@ -7,7 +7,7 @@ ENV UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 PYTHONUNBU
 
 # The code belongs to root, so Scout can't change itself.
 WORKDIR /app
-COPY pyproject.toml uv.lock README.md LICENSE ./
+COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 RUN .venv/bin/python -m playwright install-deps firefox && rm -rf /var/lib/apt/lists/*
 # Data the browser library keeps in its own package folder, so root has to fetch it.
@@ -19,7 +19,9 @@ USER scout
 RUN /app/.venv/bin/python -m camoucat set official/stable/159.0-beta.48 \
  && /app/.venv/bin/python -m camoucat fetch
 
+# Last, so that an update to Scout doesn't download the browser again.
 USER root
+COPY README.md LICENSE ./
 COPY src ./src
 RUN uv sync --locked --no-dev --no-editable
 USER scout
