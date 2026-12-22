@@ -8,6 +8,7 @@ from scout.config import ConfigError, load
 
 TOKEN = "a" * 32
 ENV = {"SCOUT_TOKEN_ADA": TOKEN}
+SLACK = {"agents": '{ ada = { channel = "slack" } }'}
 TELEGRAM = {"agents": '{ ada = { channel = "telegram" } }'}
 APPROVER = {"agents": '{ ada = { channel = "approver" } }'}
 
@@ -63,6 +64,13 @@ def test_good_config(tmp_path, cert):
         (TELEGRAM, ENV, "owner"),
         (TELEGRAM | {"telegram": '{ owner = "me" }'}, ENV, "owner"),
         (TELEGRAM | {"telegram": "{ owner = 7 }"}, ENV, "SCOUT_TELEGRAM_TOKEN"),
+        (SLACK | {"slack": '{ owner = "@jamie" }'}, ENV, "member ID"),
+        (SLACK | {"slack": '{ owner = "U012AB3CD" }'}, ENV, "SCOUT_SLACK_BOT_TOKEN"),
+        (
+            SLACK | {"slack": '{ owner = "U012AB3CD" }'},
+            ENV | {"SCOUT_SLACK_BOT_TOKEN": "x" * 40},
+            "SCOUT_SLACK_APP_TOKEN",
+        ),
         (APPROVER, ENV, "https://"),
         (APPROVER | {"approver": '{ url = "http://a.example/" }'}, ENV, "https://"),
         (

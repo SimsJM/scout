@@ -32,7 +32,7 @@ Scout is a self-hosted browsing server that lets an AI **Agent** search, read an
 ## Features
 
 - The Agent can visit any site. It opens search results, links on pages it has read, and homepages freely. Any other URL needs an **Approval** from the Owner, because a made-up URL is an easy way to smuggle data out.
-- Approvals go to the Owner's Telegram, or to an outside **Approver**, where the Agent can't answer them. No answer counts as no.
+- Approvals go to the Owner's Telegram or Slack, or to an outside **Approver**, where the Agent can't answer them. No answer counts as no.
 - The Agent gets a small set of tools and can't run code. Scout refuses pay buttons, passwords and card fields.
 - Scout uses a real browser on the Owner's own connection, at one person's pace, with no proxy pools or CAPTCHA solving. It defaults to Camoufox because of the [block test](bench/README.md).
 
@@ -61,7 +61,8 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout data/key.pem -out da
 
 - Set `listen = "0.0.0.0"`. Inside a container that only means "accept what Docker passes on".
 - For Approvals on Telegram, make a bot with [@BotFather](https://t.me/BotFather) just for Scout and send it `/start`. Put your numeric ID in the `[telegram]` section, and add its token to `.env` as `SCOUT_TELEGRAM_TOKEN=...`.
-- Without Telegram, set `channel = "none"` and remove the `[telegram]` section. Anything that needs an Approval is then refused.
+- For Slack instead, follow [docs/slack.md](docs/slack.md).
+- Without either, set `channel = "none"` and remove the `[telegram]` section. Anything that needs an Approval is then refused.
 - For search, set up SearXNG, or add a Brave API key to `.env` as `SCOUT_BRAVE_TOKEN=...`. Take out whichever you don't use, or remove `search` for neither.
 
 **4. Start it.** Scout runs as user 1000 in the container, so that user must own `data/`.

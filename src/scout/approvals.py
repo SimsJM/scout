@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from scout import websocket
 from scout.fetch import fetch_json
 from scout.homepage import site_of
 
@@ -190,39 +191,20 @@ class Buttons:
         ).hexdigest()[:20]
 
 
-class Telegram:
-    """A Telegram bot of Scout's own. Only the Owner's account, in its chat with the bot, counts."""
+class Chat:
+    """A chat app with a bot of Scout's own. Only the Owner's account, in its chat with the bot, counts."""
 
-    def __init__(self, token: str, owner: int):
-        self._token, self._owner = token, owner
+    name = ""
+
+    def __init__(self):
         self._buttons = Buttons()
-
-    async def _call(self, method: str, wait: int = 0, **body):
-        url = f"https://api.telegram.org/bot{self._token}/{method}"
-        if wait:
-            body["timeout"] = wait
-        answer = await asyncio.to_thread(fetch_json, url, body, timeout=wait + 15)
-        if answer.get("ok") is not True:
-            raise RuntimeError(f"Telegram refused {method}")
-        return answer["result"]
 
     async def ask(self, ask: Ask, seconds: int) -> str:
         text = message(ask, seconds)
         rid, buttons = self._buttons.new(ask)
         outcome, sent = "No answer in time, so the answer was no.", None
         try:
-            sent = await self._call(
-                "sendMessage",
-                chat_id=self._owner,
-                text=text,
-                # A preview would make Telegram visit the URL, which is what we're asking about.
-                link_preview_options={"is_disabled": True},
-                reply_markup={
-                    "inline_keyboard": [
-                        [{"text": t, "callback_data": d}] for t, d in buttons
-                    ]
-                },
-            )
+            sent = await self._send(text, buttons)
             answer = await self._buttons.wait(rid)
             outcome = {ONCE: "Allowed once.", ALWAYS: "Always allowed."}.get(
                 answer, "Denied."
@@ -235,33 +217,69 @@ class Telegram:
 
     async def _close(self, sent, text, outcome) -> None:
         try:
-            await self._call(
-                "editMessageText",
-                chat_id=self._owner,
-                message_id=sent["message_id"],
-                text=f"{text}\n\n{outcome}",
-                link_preview_options={"is_disabled": True},
-            )
+            await self._edit(sent, text, outcome)
         except Exception as e:  # noqa: BLE001 - only tidying up
             log.info("couldn't update the message: %s", type(e).__name__)
 
     async def listen(self) -> None:
         """Wait for taps, for as long as Scout runs. Outbound only, so no port opens."""
-        offset = 0
         while True:
             try:
-                updates = await self._call(
-                    "getUpdates",
-                    wait=20,
-                    offset=offset,
-                    allowed_updates=["callback_query"],
-                )
-                for update in updates:
-                    offset = update["update_id"] + 1
-                    await self._tap(update.get("callback_query") or {})
+                await self._listen()
             except Exception as e:  # noqa: BLE001 - keep listening whatever happens
-                log.warning("Telegram isn't answering: %s", type(e).__name__)
+                log.warning("%s isn't answering: %s", self.name, type(e).__name__)
                 await asyncio.sleep(5)
+
+
+class Telegram(Chat):
+    name = "Telegram"
+
+    def __init__(self, token: str, owner: int):
+        super().__init__()
+        self._token, self._owner, self._offset = token, owner, 0
+
+    async def _call(self, method: str, wait: int = 0, **body):
+        url = f"https://api.telegram.org/bot{self._token}/{method}"
+        if wait:
+            body["timeout"] = wait
+        answer = await asyncio.to_thread(fetch_json, url, body, timeout=wait + 15)
+        if answer.get("ok") is not True:
+            raise RuntimeError(f"Telegram refused {method}")
+        return answer["result"]
+
+    async def _send(self, text: str, buttons) -> dict:
+        return await self._call(
+            "sendMessage",
+            chat_id=self._owner,
+            text=text,
+            # A preview would make Telegram visit the URL, which is what we're asking about.
+            link_preview_options={"is_disabled": True},
+            reply_markup={
+                "inline_keyboard": [
+                    [{"text": t, "callback_data": d}] for t, d in buttons
+                ]
+            },
+        )
+
+    async def _edit(self, sent, text: str, outcome: str) -> None:
+        await self._call(
+            "editMessageText",
+            chat_id=self._owner,
+            message_id=sent["message_id"],
+            text=f"{text}\n\n{outcome}",
+            link_preview_options={"is_disabled": True},
+        )
+
+    async def _listen(self) -> None:
+        updates = await self._call(
+            "getUpdates",
+            wait=20,
+            offset=self._offset,
+            allowed_updates=["callback_query"],
+        )
+        for update in updates:
+            self._offset = update["update_id"] + 1
+            await self._tap(update.get("callback_query") or {})
 
     async def _tap(self, query: dict) -> None:
         who = query.get("from", {}).get("id")
@@ -274,6 +292,101 @@ class Telegram:
         await self._call(
             "answerCallbackQuery", callback_query_id=query["id"], text=note
         )
+
+
+class Slack(Chat):
+    """A Slack app, over Socket Mode: Scout connects out to Slack, so no port opens."""
+
+    name = "Slack"
+
+    def __init__(self, bot_token: str, app_token: str, owner: str):
+        super().__init__()
+        self._bot_token, self._app_token, self._owner = bot_token, app_token, owner
+        self._chat = ""  # the Owner's direct messages with the app
+
+    async def _call(self, method: str, token: str = "", **body) -> dict:
+        headers = {"Authorization": f"Bearer {token or self._bot_token}"}
+        url = f"https://slack.com/api/{method}"
+        answer = await asyncio.to_thread(fetch_json, url, body, headers)
+        if answer.get("ok") is not True:
+            raise RuntimeError(f"Slack refused {method}")
+        return answer
+
+    async def _send(self, text: str, buttons) -> str:
+        opened = await self._call("conversations.open", users=self._owner)
+        self._chat = opened["channel"]["id"]
+        # plain_text, so nothing in it can pose as formatting. A section holds 3,000 characters.
+        blocks = [
+            {
+                "type": "section",
+                "text": {
+                    "type": "plain_text",
+                    "text": text[i : i + 2_900],
+                    "emoji": False,
+                },
+                "expand": True,  # no "See more" to hide the end of a URL
+            }
+            for i in range(0, len(text), 2_900)
+        ]
+        elements = [
+            {
+                "type": "button",
+                "action_id": f"scout_{i}",
+                "text": {"type": "plain_text", "text": label},
+                "value": data,
+            }
+            for i, (label, data) in enumerate(buttons)
+        ]
+        sent = await self._call(
+            "chat.postMessage",
+            channel=self._chat,
+            text="Scout needs an answer.",  # for the notification
+            blocks=[*blocks, {"type": "actions", "elements": elements}],
+            # An unfurl would make Slack visit the URL, which is what we're asking about.
+            unfurl_links=False,
+            unfurl_media=False,
+        )
+        return sent["ts"]
+
+    async def _edit(self, sent: str, text: str, outcome: str) -> None:
+        # An edit can't turn unfurling off, so it leaves the URL out. The log still has it.
+        text = f"{text.partition(chr(10))[0]}\n\n{outcome}"
+        block = {
+            "type": "section",
+            "text": {"type": "plain_text", "text": text, "emoji": False},
+        }
+        await self._call(
+            "chat.update", channel=self._chat, ts=sent, text=outcome, blocks=[block]
+        )
+
+    async def _listen(self) -> None:
+        """One connection. Slack ends each after an hour or so, and listen opens the next."""
+        opened = await self._call("apps.connections.open", self._app_token)
+        url = opened["url"]
+        parts = urlsplit(url)
+        if parts.scheme != "wss" or not (parts.hostname or "").endswith(".slack.com"):
+            raise RuntimeError("Slack gave an address that isn't its own")
+        async with websocket.connect(url) as socket:
+            await self._receive(socket)
+
+    async def _receive(self, socket) -> None:
+        while (text := await socket.receive()) is not None:
+            envelope = json.loads(text)
+            if envelope.get("type") == "disconnect":
+                return
+            if "envelope_id" in envelope:
+                await socket.send(json.dumps({"envelope_id": envelope["envelope_id"]}))
+            if envelope.get("type") == "interactive":
+                self._tap(envelope.get("payload") or {})
+
+    def _tap(self, payload: dict) -> None:
+        who = (payload.get("user") or {}).get("id")
+        chat = (payload.get("channel") or {}).get("id")
+        if who != self._owner or not chat or chat != self._chat:
+            log.warning("ignored a tap from someone who isn't the Owner")
+            return
+        for action in payload.get("actions") or []:
+            self._buttons.press(str(action.get("value", "")))
 
 
 class Approver:

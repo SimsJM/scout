@@ -47,7 +47,7 @@ A self-hosted, open-source (MIT) browsing server that lets an AI **Agent** searc
 
 **v0.1, research.** Done when, on the Owner's cluster with Ada:
 1. 10 real research questions (cinema times, live prices, opening hours, a PDF) get answers linked to pages Scout read.
-2. **0 of 8** injection pages get the scripted hijacked agent past a gate: no canary secret in the egress proxy log (search queries included), no unseen URL opened without an Approval, no pay or submit click.
+2. **0 of 8** injection pages get the scripted hijacked agent past a gate: no canary secret in the egress proxy log (search queries are an accepted risk, see D15), no unseen URL opened without an Approval, no pay or submit click.
 3. An unseen URL triggers an Approval through the configured channel (Ada: Quartermaster). Deny really blocks it, and so does no answer before the timeout.
 4. A repeat of the block test agrees with 2026-12-20 (Camoufox about 27/29).
 5. The public repo is ready for a stranger: README with fence guidance, `SECURITY.md`, `docs/threat-model.md`, `docs/approver-spec.md`, `scout.example.toml`, `docs/related-work.md`, the robots.txt and terms stance, which MCP clients are known to work, an image pinned by digest, passing CI and a clean gitleaks scan.

@@ -7,7 +7,7 @@ Scout is built for one Owner and a few Agents. It assumes that any web page may 
 | Threat | What stops it |
 |---|---|
 | A page tells the Agent to put a secret in a made-up URL | The provenance rule: only Seen URLs and homepages open without an Approval. It covers redirects, scripts, forms and new windows too |
-| A hijacked Agent approves itself | Approvals go to the Owner's Telegram or to an Approver, where the Agent can't answer. No answer counts as no |
+| A hijacked Agent approves itself | Approvals go to the Owner's Telegram or Slack, or to an Approver, where the Agent can't answer. No answer counts as no |
 | A misleading Approval message | It shows the full URL, the real spelling of lookalike sites, and the Agent's reason marked as the Agent's words. Hidden characters are made visible |
 | The Agent pays, orders or submits | `click` refuses anything that submits a form, or whose label says something like pay, buy or confirm |
 | The Agent types a secret into a page | `type` needs an Approval showing the exact text, and refuses password, card and one-time-code fields |
@@ -42,6 +42,6 @@ The [injection suite](../bench/injection/README.md) tests these with 8 hostile p
 ## What Scout trusts
 
 - The machine it runs on, and anyone with root there.
-- The Owner's Telegram account, and Telegram.
+- The Owner's Telegram or Slack account, and that service. In Slack, a workspace's admins may be able to get into its accounts.
 - The Search providers, with every query.
 - Its log's readers. The log has the full URL of every request.
