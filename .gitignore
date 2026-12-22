@@ -12,3 +12,12 @@ scout.toml
 out/
 shots/
 *.jsonl
+
+# the Owner's always-allowed sites
+sites.json
+
+# pages made by other tools
+.lavish/
+
+# Scout's own settings and keys, when it runs in Docker
+data/

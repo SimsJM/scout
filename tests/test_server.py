@@ -19,7 +19,7 @@ class FakeBrowser:
     def __init__(self):
         self.reads = []
 
-    async def read(self, agent, url):
+    async def read(self, agent, url, reason):
         self.reads.append((agent, url))
         if url == "https://broken.com/":
             raise ReadError("Not read: it stayed blank.")
@@ -30,7 +30,7 @@ class FakeBrowser:
 async def running(tmp_path, cert):
     path = tmp_path / "scout.toml"
     path.write_text(
-        f'listen = "127.0.0.1"\nport = 8443\nagents = ["ada", "bob"]\n'
+        f'listen = "127.0.0.1"\nport = 8443\nagents = {{ ada = {{}}, bob = {{}} }}\n'
         f'cert = "{cert}/cert.pem"\nkey = "{cert}/key.pem"\n'
     )
     config, browser = load(path, ENV), FakeBrowser()
@@ -60,12 +60,12 @@ def http(cert, token=None):
     return httpx2.AsyncClient(headers=headers, verify=context)
 
 
-async def call(address, cert, token, url):
+async def call(address, cert, token, url, tool="read", details=None):
     async with (
         http(cert, token) as h,
         Client(streamable_http_client(address, http_client=h)) as client,
     ):
-        return await client.call_tool("read", {"url": url})
+        return await client.call_tool(tool, {"url": url} if url else details)
 
 
 def test_read_over_https_as_two_agents(tmp_path, cert):
@@ -108,3 +108,40 @@ def test_a_missing_or_wrong_token_is_refused(tmp_path, cert, header):
             assert browser.reads == []
 
     asyncio.run(go())
+
+
+def test_every_verb_reaches_the_browser_and_typed_text_stays_out_of_the_log(
+    tmp_path, cert, caplog, monkeypatch
+):
+    caplog.set_level("INFO", "scout")
+    done = []
+
+    def verb(name):
+        async def run(self, agent, *details):
+            done.append((name, agent, *details))
+            return "ok"
+
+        return run
+
+    calls = {
+        "open": {"url": "https://a.com/", "reason": "why"},
+        "snapshot": {},
+        "click": {"ref": 3},
+        "type": {"ref": 4, "text": "private words", "reason": "why"},
+        "select": {"ref": 5, "option": "Large"},
+        "scroll": {"down": False},
+        "back": {},
+    }
+    for name in calls:
+        monkeypatch.setattr(FakeBrowser, name, verb(name), raising=False)
+
+    async def go():
+        async with running(tmp_path, cert) as (address, _):
+            for name, details in calls.items():
+                result = await call(address, cert, "a" * 32, None, name, details)
+                assert result.content[0].text == "ok"
+
+    asyncio.run(go())
+    assert done == [(name, "ada", *details.values()) for name, details in calls.items()]
+    assert "type agent=ada 4" in caplog.text
+    assert "private words" not in caplog.text

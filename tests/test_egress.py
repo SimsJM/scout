@@ -282,3 +282,22 @@ def test_real_lookups_of_this_machine_are_refused(host):
 def test_a_name_that_does_not_exist_is_a_bad_gateway(host):
     request = f"CONNECT {host}:443 HTTP/1.1\r\n\r\n".encode()
     assert asyncio.run(ask(EgressProxy(), request)).startswith(b"HTTP/1.1 502 ")
+
+
+def test_an_endless_answer_is_cut_off(monkeypatch):
+    monkeypatch.setattr("scout.egress.MAX_DOWN", 100_000)
+
+    async def endless(reader, writer):
+        with contextlib.suppress(OSError):
+            while True:
+                writer.write(b"x" * 10_000)
+                await writer.drain()
+
+    async def go():
+        async with await asyncio.start_server(endless, "127.0.0.1", 0) as server:
+            proxy = Proxy([PUBLIC], port=server.sockets[0].getsockname()[1])
+            answer = await ask(proxy, b"CONNECT evil.com:443 HTTP/1.1\r\n\r\n")
+            server.close_clients()
+            return answer
+
+    assert 0 < len(asyncio.run(go())) < 101_000

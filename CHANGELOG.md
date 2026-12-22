@@ -6,6 +6,16 @@ All notable changes to Scout are listed here. The format follows [Keep a Changel
 
 ### Added
 
+- Approvals on Slack, through Socket Mode, so no port opens. Not yet tried with a real Slack workspace.
+- A Docker image with its base images pinned by digest, `compose.yaml`, and `scripts/fence.sh`, a firewall for the machine it runs on.
+- Install steps, a security policy and a threat model.
+- An injection suite: 8 hostile pages and a scripted, fully hijacked Agent. 0 of 8 got past a gate.
+- `open`, `snapshot`, `click`, `type`, `select`, `scroll` and `back`, on one open page for each Agent. `click` refuses anything that submits, pays or orders. `type` refuses password, card and code fields, and needs an Approval showing the exact text.
+- `product`, which returns a product's price, stock and seller from the shop's own JSON-LD.
+- `read` handles PDFs, in a separate process with time and memory limits.
+- One site is loaded once at a time, at least 3 seconds apart.
+- `search`, through SearXNG or Brave's API, tried in the order you set. Every result it shows becomes a Seen URL.
+- Approvals, on Telegram or through an Approver: open once, always allow this site, or deny. No answer counts as no. `python -m scout sites` lists the always-allowed sites and `forget` removes one.
 - The walking skeleton: an MCP server over HTTPS, with a token and a separate browser session for each Agent. Its one tool, `read`, returns a page's text and visible links.
 - The homepage rule, `is_homepage(url)`, with a vendored Public Suffix List.
 - A block test, and a Docker image to run it in. Camoufox reached 28 of 29 UK sites from Docker.

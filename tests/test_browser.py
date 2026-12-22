@@ -6,17 +6,26 @@ import pytest
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
+import scout.browser
 from scout.browser import (
+    _NORMALISE,
     MAX_PAGES,
     SESSION_IDLE,
     Browser,
+    Pace,
     ReadError,
     Session,
+    _downloaded,
     to_markdown,
     wait_for_hop_guard,
 )
 
 URL = "https://argos.co.uk/"
+
+
+@pytest.fixture(autouse=True)
+def no_waiting(monkeypatch):
+    monkeypatch.setattr(scout.browser, "MIN_GAP", 0)
 
 
 class Page:
@@ -37,7 +46,8 @@ class Page:
         return self.lands_on
 
     def on(self, event, handler):
-        self.note = handler
+        if event == "response":
+            self.note = handler
 
     async def goto(self, url, **options):
         if self.error:
@@ -57,6 +67,8 @@ class Page:
         pass
 
     async def evaluate(self, script, limits):
+        if script == _NORMALISE:
+            return limits if limits.startswith("http") else ""
         links = [["Sale", URL + "sale"]]
         return {
             "url": self.lands_on,
@@ -68,6 +80,21 @@ class Page:
 
     async def close(self):
         self.closed = True
+
+
+class Owner:
+    """Approvals, from an Owner who says yes to these URLs and no to the rest."""
+
+    def __init__(self, *yes, always=()):
+        self.yes, self.always, self.asked = yes, always, []
+        self.sites = self
+
+    def allows(self, agent, url):
+        return url in self.always
+
+    async def ask(self, ask):
+        self.asked.append((ask.agent, ask.action, ask.url, ask.reason))
+        return ask.url in self.yes
 
 
 class Camoufox:
@@ -97,7 +124,7 @@ class Camoufox:
 
 
 def read(page):
-    return asyncio.run(Browser(Camoufox(page)).read("ada", URL))
+    return asyncio.run(Browser(Camoufox(page), Owner()).read("ada", URL))
 
 
 @pytest.mark.parametrize("reloads", [0, 1])
@@ -179,16 +206,50 @@ def test_a_crashed_browser_is_a_read_error():
             raise PlaywrightError("Target closed")
 
     with pytest.raises(ReadError, match="Target closed"):
-        asyncio.run(Browser(Crashed()).read("ada", URL))
+        asyncio.run(Browser(Crashed(), Owner()).read("ada", URL))
 
 
-def test_every_request_is_logged_with_its_full_url(caplog):
+def test_what_leaves_is_logged_with_its_full_url(caplog):
     caplog.set_level(logging.INFO, "scout")
-    camoufox = Camoufox()
-    asyncio.run(Browser(camoufox).session("ada"))
-    for url in ("https://evil.com/?q=secret", "data:text/plain,x"):
-        camoufox.handlers["request"](type("Request", (), {"url": url}))
-    assert caplog.messages == ["request agent=ada url=https://evil.com/?q=secret"]
+
+    def request(url, before=None, navigation=True):
+        about = {"url": url, "method": "GET"}
+        about["is_navigation_request"] = lambda self: navigation
+        about |= {"redirected_from": before, "frame": Frame()}
+        return type("Request", (), about)()
+
+    class Frame:
+        parent_frame, url, page = None, "about:blank", None
+
+    class Route:
+        def __init__(self, request):
+            self.request = request
+
+        async def abort(self, code):
+            pass
+
+        async def continue_(self):
+            pass
+
+    async def go():
+        camoufox = Camoufox()
+        await Browser(camoufox, Owner()).session("ada")
+        first = request(URL)
+        await camoufox.gate(Route(first))
+        await camoufox.gate(Route(request("https://evil.com/?q=blocked")))
+        await camoufox.gate(Route(request("https://cdn.com/a?q=1", navigation=False)))
+        await camoufox.gate(Route(request("data:text/plain,x", navigation=False)))
+        note = camoufox.handlers["request"]
+        note(first)
+        note(request(URL + "next", first))
+        note(request("https://evil.com/?q=stopped", first))
+        note(request("https://cdn.com/b", first, navigation=False))
+
+    asyncio.run(go())
+    logged = [
+        m.split("url=")[1] for m in caplog.messages if m.startswith("request agent=ada")
+    ]
+    assert logged == [URL, "https://cdn.com/a?q=1", URL + "next", "https://cdn.com/b"]
 
 
 def test_only_a_few_pages_open_at_once():
@@ -203,8 +264,10 @@ def test_only_a_few_pages_open_at_once():
             open_now -= 1
 
     async def go():
-        browser = Browser(Camoufox(Slow()))
-        await asyncio.gather(*(browser.read("ada", URL) for _ in range(20)))
+        browser = Browser(Camoufox(Slow()), Owner())
+        await asyncio.gather(
+            *(browser.read("ada", f"https://site{n}.com/") for n in range(20))
+        )
 
     asyncio.run(go())
     assert most == MAX_PAGES
@@ -226,7 +289,7 @@ def test_page_text_cannot_break_out_of_a_link():
 
 def test_each_agent_keeps_its_own_browser_session():
     async def go():
-        browser = Browser(Camoufox())
+        browser = Browser(Camoufox(), Owner())
         ada, again, bob = await asyncio.gather(
             *(browser.session(a) for a in ("ada", "ada", "bob"))
         )
@@ -262,18 +325,18 @@ def test_each_agent_keeps_its_own_browser_session():
     ],
 )
 def test_the_provenance_rule(url, here, opens):
-    session = Session(None, {"https://shop.com/a?b=1#c", "http://plain.com/a"})
+    session = Session(None, seen={"https://shop.com/a?b=1#c", "http://plain.com/a"})
     assert session.may_open(url, here) is opens
 
 
 def test_links_on_a_page_open_afterwards_for_that_agent_only():
     async def go():
-        browser = Browser(Camoufox(Page()))
-        with pytest.raises(ReadError, match="Approval"):
+        browser = Browser(Camoufox(Page()), Owner())
+        with pytest.raises(ReadError, match="didn't approve"):
             await browser.read("ada", URL + "sale")
         await browser.read("ada", URL)
         await browser.read("ada", URL + "sale")
-        with pytest.raises(ReadError, match="Approval"):
+        with pytest.raises(ReadError, match="didn't approve"):
             await browser.read("bob", URL + "sale")
 
     asyncio.run(go())
@@ -282,11 +345,11 @@ def test_links_on_a_page_open_afterwards_for_that_agent_only():
 def test_seen_urls_expire_with_the_session(monkeypatch):
     async def go():
         camoufox = Camoufox(Page())
-        browser = Browser(camoufox)
+        browser = Browser(camoufox, Owner())
         await browser.read("ada", URL)
         later = time.monotonic() + SESSION_IDLE + 1
         monkeypatch.setattr(time, "monotonic", lambda: later)
-        with pytest.raises(ReadError, match="Approval"):
+        with pytest.raises(ReadError, match="didn't approve"):
             await browser.read("ada", URL + "sale")
         assert (camoufox.contexts, camoufox.closed) == (2, 1)  # cookies went too
 
@@ -306,6 +369,8 @@ def test_seen_urls_expire_with_the_session(monkeypatch):
 )
 def test_the_gate_stops_top_level_loads(navigation, parent, url, stopped):
     class Request:
+        method = "GET"
+
         def __init__(self):
             self.url = url
 
@@ -318,7 +383,7 @@ def test_the_gate_stops_top_level_loads(navigation, parent, url, stopped):
                 raise PlaywrightError(
                     "Frame for this navigation request is not available"
                 )
-            return type("Frame", (), {"parent_frame": parent, "url": URL})
+            return type("Frame", (), {"parent_frame": parent, "url": URL, "page": None})
 
     class Route:
         request = Request()
@@ -332,7 +397,7 @@ def test_the_gate_stops_top_level_loads(navigation, parent, url, stopped):
 
     async def go():
         camoufox, route = Camoufox(), Route()
-        await Browser(camoufox).session("ada")
+        await Browser(camoufox, Owner()).session("ada")
         await camoufox.gate(route)
         return route.done
 
@@ -344,8 +409,8 @@ def test_the_gate_stops_top_level_loads(navigation, parent, url, stopped):
     [
         ("https://shop.argos.co.uk/en", "opened"),
         ("https://sainsburys.co.uk/", "opened"),
-        ("https://evil.com/?q=1", "redirected to evil.com"),
-        ("//evil.com/a", "redirected to evil.com"),
+        ("https://evil.com/?q=1", "evil.com: the Owner didn't"),
+        ("//evil.com/a", "evil.com: the Owner didn't"),
         (
             "https://queue.argos.co.uk/",
             "too many redirects",
@@ -409,3 +474,188 @@ def test_scout_waits_for_the_hop_guard(errors, starts):
     else:
         with pytest.raises(RuntimeError, match="hop guard"):
             asyncio.run(wait)
+
+
+def test_an_approved_url_opens_once():
+    async def go():
+        owner = Owner(URL + "x?q=1")
+        browser = Browser(Camoufox(Page()), owner)
+        assert "Hello" in await browser.read(
+            "ada", URL + "x?q=1", "looking for a kettle"
+        )
+        assert owner.asked == [("ada", "open", URL + "x?q=1", "looking for a kettle")]
+        await browser.read("ada", URL + "x?q=1")
+        assert len(owner.asked) == 2  # asked again: once means once
+        assert (await browser.session("ada")).once == set()
+
+    asyncio.run(go())
+
+
+def test_an_always_allowed_site_opens_without_asking():
+    owner = Owner(always=[URL + "x?q=1"])
+    asyncio.run(Browser(Camoufox(Page()), owner).read("ada", URL + "x?q=1"))
+    assert owner.asked == []
+
+
+@pytest.mark.parametrize(
+    "url", ["file:///etc/passwd", "javascript:alert(1)", "nonsense", ""]
+)
+def test_the_owner_is_never_asked_about_something_that_is_not_a_web_page(url):
+    owner = Owner(url)
+    with pytest.raises(ReadError, match="isn't a web address"):
+        asyncio.run(Browser(Camoufox(Page()), owner).read("ada", url))
+    assert owner.asked == []
+
+
+def test_an_approved_url_that_redirects_needs_another_approval():
+    first, second = "https://a.com/x", "https://b.com/y"
+
+    class Hops(Page):
+        async def goto(self, url, **options):
+            if url == first:
+                request = type("R", (), {"is_navigation_request": lambda self: True})()
+                request.frame = self.main_frame
+                response = type(
+                    "R", (), {"status": 302, "url": url, "request": request}
+                )()
+                response.headers = {"location": second}
+                self.note(response)
+                raise PlaywrightError("Page.goto: NS_ERROR_ABORT")
+            self.lands_on = url
+
+    for owner, opens in ((Owner(first, second), True), (Owner(first), False)):
+        reading = Browser(Camoufox(Hops()), owner).read("ada", first)
+        if opens:
+            assert second in asyncio.run(reading)
+        else:
+            with pytest.raises(ReadError, match="b.com: the Owner didn't"):
+                asyncio.run(reading)
+        assert [url for _, _, url, _ in owner.asked] == [first, second]
+
+
+def test_search_results_become_seen_urls():
+    async def search(agent, query):
+        return [
+            ("Kettle [sale]", URL + "kettle", "From [9.99](<https://evil.com/>)"),
+            ("Bad", "file:///x", ""),
+        ]
+
+    async def go():
+        browser = Browser(Camoufox(Page()), Owner(), search)
+        assert await browser.search("ada", "kettle") == (
+            f"- [Kettle (sale)](<{URL}kettle>)\n  From (9.99)(<https://evil.com/>)"
+        )
+        assert "Hello" in await browser.read("ada", URL + "kettle")
+        with pytest.raises(ReadError, match="didn't approve"):
+            await browser.read("bob", URL + "kettle")
+
+    asyncio.run(go())
+
+
+def test_one_site_loads_one_at_a_time_and_with_a_gap(monkeypatch):
+    monkeypatch.setattr(scout.browser, "MIN_GAP", 0.05)
+    began, open_now = {}, set()
+
+    async def load(pace, url, site):
+        async with pace.turn(url):
+            assert site not in open_now
+            open_now.add(site)
+            began.setdefault(site, []).append(time.monotonic())
+            await asyncio.sleep(0.01)
+            open_now.remove(site)
+
+    async def go():
+        pace, start = Pace(), time.monotonic()
+        urls = [
+            ("https://a.com/", "a"),
+            ("https://shop.a.com/x", "a"),
+            ("http://A.com/", "a"),
+        ]
+        await asyncio.gather(
+            *(load(pace, *u) for u in [*urls, ("https://b.com/", "b")])
+        )
+        first, second, third = began["a"]
+        assert second - first >= 0.05
+        assert third - second >= 0.05
+        assert first - start < 0.04
+        assert began["b"][0] - start < 0.04  # another site doesn't wait
+
+    asyncio.run(go())
+
+
+def test_a_file_nobody_asked_for_is_cancelled():
+    class Download:
+        page, cancelled = "a page", False
+
+        async def cancel(self):
+            self.cancelled = True
+
+    async def go():
+        download = Download()
+        _downloaded(Session(None), download)
+        await asyncio.sleep(0)
+        return download.cancelled
+
+    assert asyncio.run(go())
+
+
+def test_verbs_need_an_open_page():
+    async def go():
+        browser = Browser(Camoufox(Page()), Owner())
+        for verb in (
+            browser.snapshot("ada"),
+            browser.click("ada", 1),
+            browser.back("ada"),
+        ):
+            with pytest.raises(ReadError, match="Open a page first"):
+                await verb
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("text", ["", "a\nb", "a\r", "a\tb", "a\u202eb", "a" * 501])
+def test_text_that_is_never_typed(text):
+    owner = Owner()
+    with pytest.raises(ReadError, match="no new lines"):
+        asyncio.run(Browser(Camoufox(Page()), owner).type("ada", 1, text))
+    assert owner.asked == []
+
+
+def test_the_sweep_closes_idle_sessions(monkeypatch):
+    async def go():
+        camoufox = Camoufox(Page())
+        browser = Browser(camoufox, Owner())
+        await browser.session("ada")
+        naps = iter([None])
+
+        async def nap(seconds):
+            if next(naps, "done") == "done":
+                raise asyncio.CancelledError
+            later = time.monotonic() + SESSION_IDLE + 1
+            monkeypatch.setattr(time, "monotonic", lambda: later)
+
+        monkeypatch.setattr(asyncio, "sleep", nap)
+        with pytest.raises(asyncio.CancelledError):
+            await browser.sweep()
+        return camoufox.closed
+
+    assert asyncio.run(go()) == 1
+
+
+def test_the_owner_is_never_asked_more_than_the_limit():
+    class Endless(Page):
+        async def goto(self, url, **options):
+            request = type("R", (), {"is_navigation_request": lambda self: True})()
+            request.frame = self.main_frame
+            response = type("R", (), {"status": 302, "url": url, "request": request})
+            number = int(url.split("/x")[1])
+            response.headers = {"location": f"https://a{number + 1}.com/x{number + 1}"}
+            self.note(response)
+            raise PlaywrightError("Page.goto: NS_ERROR_ABORT")
+
+    owner = Owner(*(f"https://a{n}.com/x{n}" for n in range(9)))
+    with pytest.raises(ReadError, match="too many redirects"):
+        asyncio.run(
+            Browser(Camoufox(Endless()), owner).read("ada", "https://a0.com/x0")
+        )
+    assert len(owner.asked) == scout.browser.MAX_ASKS
