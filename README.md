@@ -24,6 +24,7 @@ For example, you ask your Agent to compare two kettles:
 
 ## Contents
 
+- [Why I built it](#why-i-built-it)
 - [How it works](#how-it-works)
 - [Install](#install)
 - [The Fence](#the-fence)
@@ -34,7 +35,28 @@ For example, you ask your Agent to compare two kettles:
 - [Roadmap](#roadmap)
 - [Licence](#licence)
 
+## Why I built it
+
+I run a personal assistant agent, Ada. She reads my email, keeps my calendar and writes on my behalf. I also want her to use the web for me: research first, then shopping, up to the till.
+
+The easy fix was to switch on the browser that comes with Hermes, the software she runs on. It works by running code that the model writes, on the same machine as the keys to my email and calendar. One bad web page could trick her into copying them. A rule in her prompt wouldn't help, because a page that can trick her can talk her out of the rule too.
+
+The closest project I found controls the Agent with a list of approved sites. That's safe, but research means visiting sites I haven't thought of yet.
+
+So Scout lets the Agent visit any site, and checks each URL instead. If Scout showed it the URL, it can go there. If it could have made the URL up, with something of mine hidden inside, I get asked first, somewhere the Agent can't answer for me. Those checks are in Scout's code, where a web page can't argue with them.
+
+I built it for Ada, but any agent that speaks MCP can use it. [Related work](docs/related-work.md) covers the other projects I looked at.
+
 ## How it works
+
+<p align="center">
+  <img src="docs/img/how-it-works.svg" width="100%" alt="The Agent asks Scout for a page. Scout checks its token, then the URL. If Scout hasn't shown the Agent that URL, it asks you, and no answer counts as no. A real browser then loads the page through a proxy that refuses private addresses. The page's text and links go back to the Agent, which can open those links without asking you.">
+</p>
+
+1. **Token:** each Agent has its own secret token, and its own browser session.
+2. **URL:** a URL that Scout has shown the Agent opens freely, and so does a site's homepage. Scout asks you about any other, unless you always allow that site.
+3. **Browser:** Scout loads the page in Camoufox, a real browser, on your own internet connection. The [block test](bench/README.md) shows why I chose it.
+4. **Proxy:** all the browser's traffic goes through it. It refuses private addresses, such as your router's.
 
 These words mean the same thing everywhere in Scout. The [glossary](GLOSSARY.md) has the full list.
 
@@ -58,9 +80,7 @@ What the Agent can do:
 
 Approvals reach you on Telegram, Slack or an Approver, where the Agent can't answer them.
 
-Scout uses a real browser, Camoufox, on your own internet connection and at one person's pace. The [block test](bench/README.md) shows why Camoufox was chosen.
-
-The [threat model](docs/threat-model.md) says what this does and doesn't protect against. [Related work](docs/related-work.md) covers similar projects and how Scout differs.
+The [threat model](docs/threat-model.md) says what this does and doesn't protect against.
 
 ## Install
 

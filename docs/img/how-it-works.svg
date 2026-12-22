@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 546" role="img" aria-labelledby="t d">
+<title id="t">How a request travels through Scout</title>
+<desc id="d">The Agent asks Scout for a page. Scout checks the Agent's token, then the URL. A URL it hasn't shown the Agent goes to you for an Approval. Then a real browser loads the page through a proxy that refuses private addresses. The page's text and links go back to the Agent, and the links become Seen URLs.</desc>
+<style>
+.bg{fill:#f3f6f1}.panel{fill:#dfe8dd}.node{fill:#f3f6f1;stroke:#1c261f;stroke-width:2.5}.you{fill:#3f7049}
+text{fill:#1c261f;font:19px "Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif;text-anchor:middle}
+.b{font-weight:700}.m{font-size:17px}.w{fill:#fff}.g{fill:#3f7049}.s{fill:#b0432b}.l{text-anchor:start}.r{text-anchor:end}
+.go{fill:none;stroke:#3f7049;stroke-width:5;stroke-linecap:round}.back{fill:none;stroke:#3f7049;stroke-width:3;stroke-dasharray:3 8;stroke-linecap:round}
+.no{fill:none;stroke:#b0432b;stroke-width:3.5;stroke-linecap:round}.hg{fill:#3f7049}
+@media (prefers-color-scheme:dark){.bg{fill:#131a15}.panel{fill:#223026}.node{fill:#131a15;stroke:#e6ede5}text{fill:#e6ede5}.you{fill:#8fc498}.w{fill:#131a15}.g,.hg{fill:#8fc498}.s{fill:#f0896d}.go,.back{stroke:#8fc498}.no{stroke:#f0896d}}
+</style>
+<rect class="bg" width="1120" height="546" rx="14"/>
+<rect class="panel" x="214" y="170" width="692" height="346" rx="14"/>
+<text class="b l" x="242" y="202">Scout</text>
+
+<path class="go" d="M170 290H232M372 290H394M534 290H556M696 290H718M858 290H932"/>
+<path class="hg" d="M230 280l16 10-16 10zM392 280l16 10-16 10zM554 280l16 10-16 10zM716 280l16 10-16 10zM930 280l16 10-16 10z"/>
+
+<g id="agent"><rect class="node" x="30" y="250" width="140" height="80" rx="12"/><text class="b" x="100" y="297">Agent</text></g>
+<g id="token"><rect class="node" x="248" y="250" width="124" height="80" rx="8"/><text class="b" x="310" y="284">1. Token</text><text class="m" x="310" y="310">who's asking?</text></g>
+<g id="url-rule"><rect class="node" x="410" y="250" width="124" height="80" rx="8"/><text class="b" x="472" y="284">2. URL</text><text class="m" x="472" y="310">shown before?</text></g>
+<g id="browser"><rect class="node" x="572" y="250" width="124" height="80" rx="8"/><text class="b" x="634" y="284">3. Browser</text><text class="m" x="634" y="310">loads it</text></g>
+<g id="proxy"><rect class="node" x="734" y="250" width="124" height="80" rx="8"/><text class="b" x="796" y="284">4. Proxy</text><text class="m" x="796" y="310">public only?</text></g>
+<g id="web"><rect class="node" x="948" y="250" width="142" height="80" rx="40"/><text class="b" x="1019" y="297">The web</text></g>
+
+<g id="owner"><rect class="you" x="392" y="30" width="160" height="80" rx="12"/><text class="b w" x="472" y="64">You</text><text class="w" x="472" y="90">on your phone</text></g>
+<path class="go" d="M446 246V130M498 114V230"/><path class="hg" d="M436 132l10-16 10 16zM488 228l10 16 10-16z"/>
+<text class="r" x="428" y="146">No: Scout asks you</text><text class="g b l" x="516" y="146">You say yes</text>
+<path class="no" d="M556 70H616M606 60l20 20M626 60l-20 20"/><text class="s l" x="640" y="76">No, or no answer: refused</text>
+
+<path class="no" d="M310 334V372M300 366l20 20M320 366l-20 20"/><text class="s" x="310" y="408">no token: refused</text>
+<path class="no" d="M796 334V372M786 366l20 20M806 366l-20 20"/><text class="s" x="796" y="408">private address: refused</text>
+
+<path class="back" d="M1019 336V464H100V350"/><path class="hg" d="M90 352l10-16 10 16z"/>
+<text x="560" y="450">The page's text and links go back to the Agent.</text>
+<text class="g b" x="560" y="496">Those links are now Seen URLs, so it can open them without asking you.</text>
+</svg>
