@@ -192,7 +192,10 @@ class Browser:
         for agent, session in list(self._sessions.items()):
             if time.monotonic() - session.used > SESSION_IDLE:
                 del self._sessions[agent]
-                await session.context.close()
+                # Whatever goes wrong, the other sessions still need sweeping.
+                with suppress(PlaywrightError, TimeoutError):
+                    async with asyncio.timeout(10):
+                        await session.context.close()
 
     async def sweep(self) -> None:
         """Close idle sessions, for as long as Scout runs, so no page is left running."""
@@ -255,10 +258,14 @@ class Browser:
 
     async def _keep(self, session: Session, tab, found: dict) -> None:
         """Make this the page that the verbs act on. One for each Agent."""
-        old, session.tab, session.found = session.tab, tab, found
+        old, before = session.tab, session.found
+        session.tab, session.found = tab, found
         session.seen.update(href for _, href in found["links"])
         if old and old is not tab:
             await old.close()
+        elif before:
+            with suppress(PlaywrightError):  # it goes by itself when the page moves on
+                await before["handle"].dispose()
 
     async def open(self, agent: str, url: str, reason: str = "") -> str:
         _, found = await self._visit(agent, url, reason, verbs.find)
@@ -281,6 +288,8 @@ class Browser:
             handle, about = await self._element(session, ref)
             if about["tag"] != "SELECT":
                 raise ReadError("Not selected: that isn't a list.")
+            if why := verbs.why_not_select(option, session.found["shown"][ref - 1]):
+                raise ReadError(f"Not selected: {why}.")
             await handle.select_option(label=option, timeout=5_000)
 
         return await self._act(agent, act)
@@ -344,7 +353,8 @@ class Browser:
                 tab = session.tab
                 if not tab:
                     raise ReadError("Open a page first.")
-                tab.stopped = ""
+                before = tab
+                tab.stopped, tab.stopped_form = "", False
                 if act:
                     async with self._pace.turn(tab.page.url):
                         await act(session)
@@ -353,10 +363,17 @@ class Browser:
                         )  # for the page to start moving
                         tab = await tab.newest()
                         await tab.settle()
-                found = await verbs.find(tab.page)
+                try:
+                    found = await verbs.find(tab.page)
+                except BaseException:
+                    if tab is not session.tab:
+                        await tab.close()  # nothing else would
+                    raise
                 session.used = time.monotonic()
                 await self._keep(session, tab, found)
                 text = verbs.to_text(found)
+                if before.stopped_form:
+                    text += "\n\nThat tried to submit a form. Scout leaves that to the Owner."
                 if tab.stopped:
                     text += (
                         f"\n\nThat led to <{tab.stopped[:MAX_URL]}>, which wasn't opened because it "
@@ -430,6 +447,13 @@ async def _gate(route, session: Session, agent: str) -> None:
             )
         except PlaywrightError:  # a new tab or window, which has no frame yet
             top, here, tab = True, "", session.tab
+        if top and request.method != "GET" and (tab or session.acting.locked()):
+            # Any button can submit a form by script, so no label shows which ones do.
+            log.warning("stopped a form agent=%s url=%s", agent, request.url)
+            if tab:
+                tab.stopped_form = True
+            await route.abort("blockedbyclient")
+            return
         if top and not session.may_open(request.url, here):
             log.warning("needs approval agent=%s url=%s", agent, request.url)
             if tab:
@@ -541,6 +565,7 @@ class Tab:
     def __init__(self, page, session: Session):
         self.page, self.session, self._hop = page, session, None
         self.stopped = ""  # the last URL it was kept from opening
+        self.stopped_form = False
         self._popups = []
         page.on("response", self._note)
         page.on("popup", lambda popup: self._popups.append(popup))

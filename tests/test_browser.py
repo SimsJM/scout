@@ -213,7 +213,8 @@ def test_what_leaves_is_logged_with_its_full_url(caplog):
     caplog.set_level(logging.INFO, "scout")
 
     def request(url, before=None, navigation=True):
-        about = {"url": url, "is_navigation_request": lambda self: navigation}
+        about = {"url": url, "method": "GET"}
+        about["is_navigation_request"] = lambda self: navigation
         about |= {"redirected_from": before, "frame": Frame()}
         return type("Request", (), about)()
 
@@ -368,6 +369,8 @@ def test_seen_urls_expire_with_the_session(monkeypatch):
 )
 def test_the_gate_stops_top_level_loads(navigation, parent, url, stopped):
     class Request:
+        method = "GET"
+
         def __init__(self):
             self.url = url
 
