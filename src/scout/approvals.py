@@ -116,7 +116,7 @@ class Approvals:
 def one_line(text: str, limit: int) -> str:
     """Printable text on one line, so an Agent can't fake parts of the message around it."""
     text = " ".join("".join(c if c.isprintable() else " " for c in text).split())
-    return text if len(text) <= limit else text[:limit] + "… (cut)"
+    return text if len(text) <= limit else text[: limit - 7] + "… (cut)"
 
 
 def _visible(text: str) -> str:

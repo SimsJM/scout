@@ -27,4 +27,6 @@ def fetch_json(url: str, body=None, headers=None, timeout: float = 15, ca: str =
     with opener.open(
         urllib.request.Request(url, data, headers), timeout=timeout
     ) as response:
+        if response.status != 200:
+            raise ValueError(f"status {response.status}")
         return json.loads(response.read(5_000_000))

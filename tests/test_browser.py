@@ -637,3 +637,22 @@ def test_the_sweep_closes_idle_sessions(monkeypatch):
         return camoufox.closed
 
     assert asyncio.run(go()) == 1
+
+
+def test_the_owner_is_never_asked_more_than_the_limit():
+    class Endless(Page):
+        async def goto(self, url, **options):
+            request = type("R", (), {"is_navigation_request": lambda self: True})()
+            request.frame = self.main_frame
+            response = type("R", (), {"status": 302, "url": url, "request": request})
+            number = int(url.split("/x")[1])
+            response.headers = {"location": f"https://a{number + 1}.com/x{number + 1}"}
+            self.note(response)
+            raise PlaywrightError("Page.goto: NS_ERROR_ABORT")
+
+    owner = Owner(*(f"https://a{n}.com/x{n}" for n in range(9)))
+    with pytest.raises(ReadError, match="too many redirects"):
+        asyncio.run(
+            Browser(Camoufox(Endless()), owner).read("ada", "https://a0.com/x0")
+        )
+    assert len(owner.asked) == scout.browser.MAX_ASKS

@@ -21,6 +21,14 @@ from scout.search import Search
 from scout.server import make_app
 
 
+class OneLine(logging.Formatter):
+    """Escapes line breaks and hidden characters, so an Agent can't forge a line in the log."""
+
+    def formatMessage(self, record):
+        line = super().formatMessage(record)
+        return "".join(c if c.isprintable() else repr(c)[1:-1] for c in line)
+
+
 def make_approvals(config: Config) -> tuple[Approvals, Telegram | None]:
     telegram = None
     if config.telegram_token:
@@ -79,7 +87,9 @@ async def serve(config: Config) -> None:
 
 
 def main() -> int:
-    logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(message)s")
+    handler = logging.StreamHandler()
+    handler.setFormatter(OneLine("%(asctime)s %(message)s"))
+    logging.basicConfig(level=logging.WARNING, handlers=[handler])
     logging.getLogger("scout").setLevel(logging.INFO)
     command, *rest = sys.argv[1:] or ["scout.toml"]
     if command == "sites" and len(rest) <= 1:

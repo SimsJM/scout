@@ -1,18 +1,19 @@
 #!/bin/bash
 # Ask two other AI models to review a PR. Each posts its findings as a PR comment (PLAN.md, D16).
 #
-#   scripts/review.sh <PR number>
+#   scripts/review.sh <PR number> [model]     one model, or both if none is named
 #
 # Set OLLAMA_HOST (such as http://host:11434) in the environment or in .env, which git ignores.
 # Needs gh, git, curl and jq. The diff goes to Ollama's cloud, which runs these models.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-pr=${1:?usage: scripts/review.sh <PR number>}
+pr=${1:?usage: scripts/review.sh <PR number> [model]}
 [[ $pr =~ ^[0-9]+$ ]] || { echo "Not a PR number: $pr" >&2; exit 1; }
 if [ -z "${OLLAMA_HOST:-}" ] && [ -f .env ]; then . ./.env; fi
 : "${OLLAMA_HOST:?set OLLAMA_HOST in the environment or .env}"
-models=(deepseek-v4.1-flash:cloud kimi-k3:cloud)
+models=("${2:-deepseek-v4.1-flash:cloud}")
+[ -n "${2:-}" ] || models+=(kimi-k3:cloud)
 
 # Compare with the branch the PR merges into, so a stack of PRs is reviewed one at a time.
 base=$(gh pr view "$pr" --json baseRefName --jq .baseRefName)
@@ -69,7 +70,7 @@ review() {
     printf '%s' "$context" |
       jq -Rs --arg model "$model" --arg prompt "$prompt" \
         '{model: $model, stream: false, messages: [{role: "system", content: $prompt}, {role: "user", content: .}]}' |
-      curl -sS --fail-with-body --max-time 900 -H 'Content-Type: application/json' -d @- "$OLLAMA_HOST/api/chat" |
+      curl -sS --fail-with-body --max-time 900 --retry 5 --retry-delay 60 -H 'Content-Type: application/json' -d @- "$OLLAMA_HOST/api/chat" |
       jq -er '.message.content | select(length > 0)'
   ) || { echo "$model: review failed, nothing posted" >&2; return 1; }
 

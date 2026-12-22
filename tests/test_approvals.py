@@ -17,6 +17,7 @@ from scout.approvals import (
     Sites,
     Telegram,
     message,
+    one_line,
 )
 
 URL = "https://xn--rgos-5na.co.uk/x?q=1"
@@ -214,6 +215,7 @@ def test_no_channel_or_a_broken_one_is_a_no(caplog):
         ({"answer": "once", "id": "another request"}, False),
         ({"answer": "once", "version": 2}, False),
         ("redirect", False),
+        ("created", False),
         ("error", False),
         ("nonsense", False),
         ("slow", False),
@@ -231,7 +233,7 @@ def test_an_approver_over_https(tmp_path, cert, reply, yes):
             answer = {"version": 1, "id": body["id"], "answer": "once"}
             if isinstance(reply, dict):
                 answer = {"version": 1, "id": body["id"]} | reply
-            code = {"redirect": 307, "error": 500}.get(
+            code = {"redirect": 307, "error": 500, "created": 201}.get(
                 reply if isinstance(reply, str) else "", 200
             )
             self.send_response(code)
@@ -275,3 +277,9 @@ def test_an_approver_over_https(tmp_path, cert, reply, yes):
         "text": "",
         "answers": ["once", "always", "no"],
     }
+
+
+def test_a_long_reason_stays_within_the_limit_the_spec_promises():
+    cut = one_line("x" * 500, 300)
+    assert len(cut) == 300
+    assert cut.endswith("(cut)")
