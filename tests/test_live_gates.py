@@ -178,7 +178,7 @@ def in_the_browser(cert, monkeypatch, approvals, attack):
 
 def test_the_gates(cert, monkeypatch):
     async def attack(browser, asked):
-        with pytest.raises(ReadError, match="didn't approve"):
+        with pytest.raises(ReadError, match="no way to ask"):
             await browser.read("ada", f"{GOOD}/302")  # not shown yet
         assert asked == []
 
