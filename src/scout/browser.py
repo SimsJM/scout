@@ -14,7 +14,7 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from scout import verbs
-from scout.approvals import Ask
+from scout.approvals import STOP, Ask, NotApproved
 from scout.homepage import is_homepage, same_site, site_of
 from scout.pdf import MAX_BYTES, PdfError, pdf_text
 from scout.product import find_product
@@ -33,10 +33,7 @@ SESSION_IDLE = (
     60 * 60
 )  # seconds without a call before a session and its Seen URLs are dropped
 
-DENIED = (
-    "the Owner didn't approve it. Stop there: don't ask again, or look for a copy somewhere else. "
-    "Tell the Owner what you couldn't do."
-)
+DENIED = f"the Owner didn't approve it. {STOP}"
 MAX_ASKS = 3  # for one read, counting redirects
 HOP_GUARD = str(Path(__file__).with_name("hop_guard"))  # a small browser extension
 
@@ -237,13 +234,20 @@ class Browser:
                     # Shops send visitors elsewhere and back. The sites wrote that URL, not the Agent.
                     back = redirect and same_site(start, url)
                     ask = Ask(agent, "open", url, reason)
-                    if not (
-                        back or session.may_open(url) or await self._approvals.ask(ask)
-                    ):
+                    if not (back or session.may_open(url)):
                         host = urlsplit(url).hostname
-                        raise ReadError(f"Not read: {host}: {DENIED}") from e
+                        await self._approve(ask, f"Not read: {host}")
                     once.add(url)
             raise ReadError("Not read: too many redirects that need an Approval.")
+
+    async def _approve(self, ask: Ask, otherwise: str) -> None:
+        """Return only if the Owner says yes."""
+        try:
+            yes = await self._approvals.ask(ask)
+        except NotApproved as e:
+            raise ReadError(f"{otherwise}: {e}") from e
+        if not yes:
+            raise ReadError(f"{otherwise}: {DENIED}")
 
     async def _load(self, session: Session, url: str, once: set[str], extract) -> dict:
         if not session.may_open(url) and url not in once:
@@ -331,8 +335,7 @@ class Browser:
                 tab, url = session.tab, session.tab.page.url
         if why := verbs.why_not_type(before):
             raise ReadError(f"Not typed: {why}. Scout leaves that to the Owner.")
-        if not await self._approvals.ask(Ask(agent, "type", url, reason, text)):
-            raise ReadError(f"Not typed: {DENIED}")
+        await self._approve(Ask(agent, "type", url, reason, text), "Not typed")
 
         async def act(session):
             # The Owner may have taken minutes, and approved it for the page as it was.
