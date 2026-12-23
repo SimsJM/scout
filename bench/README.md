@@ -36,3 +36,14 @@ docker build -t scout-spike bench
 docker run --name bt --init --shm-size=1g scout-spike D run.jsonl
 mkdir -p out && docker cp bt:/home/pwuser/run.jsonl out/
 ```
+
+## On Scout's own server
+
+The same test in Scout's image, on a Linux server with an Intel or AMD processor:
+
+| Date | Reached | Refused |
+|---|---|---|
+| 2026-12-22 | 25/29 | Amazon, Argos, eBay, Next |
+| 2026-12-23 | 24/29 | The same four. Boots opened, but its products never loaded |
+
+Both times the script marked Etsy `BLOCKED`, but it showed the real page. The 2026-12-23 run used three browsers at once and ran short of memory, after the four refusals. The cause of the refusals isn't known yet: [#39](https://github.com/SimsJM/scout/issues/39).
