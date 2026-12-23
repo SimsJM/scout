@@ -24,6 +24,7 @@ All notable changes to Scout are listed here. The format follows [Keep a Changel
 
 ### Changed
 
+- `compose.yaml` limits Scout's log to 30 MB. It had no limit.
 - After a no, Scout tells the Agent to stop and say so. Before, it suggested other links, and an Agent asked again for a copy on another site.
 - The README explains Scout's words and tools before the install steps, and uses the glossary's terms throughout. It also says why Scout exists, with a diagram of how a request travels.
 - A redirect through another site and back to the first one no longer needs a second Approval. Shopify shops do this. The site in the middle still needs one.
