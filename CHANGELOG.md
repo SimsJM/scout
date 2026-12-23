@@ -6,7 +6,7 @@ All notable changes to Scout are listed here. The format follows [Keep a Changel
 
 ### Added
 
-- Approvals on Slack, through Socket Mode, so no port opens. Not yet tried with a real Slack workspace.
+- Approvals on Slack, through Socket Mode, so no port opens. Tried with a real Slack workspace.
 - A Docker image with its base images pinned by digest, `compose.yaml`, and `scripts/fence.sh`, a firewall for the machine it runs on.
 - Install steps, a security policy and a threat model.
 - An injection suite: 8 hostile pages and a scripted, fully hijacked Agent. 0 of 8 got past a gate.

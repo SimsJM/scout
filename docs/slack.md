@@ -1,6 +1,6 @@
 # Approvals on Slack
 
-Scout can ask for Approvals through a Slack app of its own. It connects out to Slack, so you don't open a port. **Nobody has tried this with a real Slack workspace yet**: it passes the same tests as Telegram, against a stand-in for Slack.
+Scout can ask for Approvals through a Slack app of its own. It connects out to Slack, so you don't open a port. It passes the same tests as Telegram, and every button, and not answering, worked in a real Slack workspace on 23 December 2026.
 
 1. At <https://api.slack.com/apps>, choose **Create New App**, then **From a manifest**, and paste this:
 
