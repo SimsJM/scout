@@ -9,7 +9,9 @@ ENV UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 PYTHONUNBU
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
-RUN .venv/bin/python -m playwright install-deps firefox && rm -rf /var/lib/apt/lists/*
+# Without libegl1 the browser has no WebGL, and some shops turn it away.
+RUN .venv/bin/python -m playwright install-deps firefox \
+ && apt-get install -y --no-install-recommends libegl1 && rm -rf /var/lib/apt/lists/*
 # Data the browser library keeps in its own package folder, so root has to fetch it.
 RUN .venv/bin/python -c "from camoucore.fpgen_model import ensure_fpgen_model as get; get()"
 RUN useradd --create-home --uid 1000 scout && mkdir /data && chown scout /data
