@@ -119,6 +119,7 @@ class Session:
     tab: object = None  # the page that open left open, for click and the other verbs
     found: dict = field(default_factory=dict)  # what the Agent was last shown on it
     acting: asyncio.Lock = field(default_factory=asyncio.Lock)
+    tabs: dict = field(default_factory=dict)  # page -> its Tab, while it's open
     downloads: dict = field(
         default_factory=dict
     )  # page -> a future, if we expect a file from it
@@ -211,7 +212,7 @@ class Browser:
         """A page's text and links, or a PDF's text."""
         session, found = await self._visit(agent, url, reason, _extract)
         session.seen.update(href for _, href in found["links"])
-        return to_markdown(found)
+        return to_markdown(found) + found.get("note", "")
 
     async def product(self, agent: str, url: str, reason: str = "") -> dict:
         _, found = await self._visit(agent, url, reason, _extract_product)
@@ -279,7 +280,7 @@ class Browser:
 
     async def open(self, agent: str, url: str, reason: str = "") -> str:
         _, found = await self._visit(agent, url, reason, verbs.find)
-        return verbs.to_text(found)
+        return verbs.to_text(found) + found.get("note", "")
 
     async def snapshot(self, agent: str) -> str:
         return await self._act(agent, None)
@@ -385,10 +386,7 @@ class Browser:
                 if before.stopped_form:
                     text += "\n\nThat tried to submit a form. Scout leaves that to the Owner."
                 if tab.stopped:
-                    text += (
-                        f"\n\nThat led to <{tab.stopped[:MAX_URL]}>, which wasn't opened because it "
-                        "needs the Owner's Approval. To ask for it, use open."
-                    )
+                    text += _led_to(tab.stopped)
                 return text
 
     async def search(self, agent: str, query: str) -> str:
@@ -452,11 +450,10 @@ async def _gate(route, session: Session, agent: str) -> None:
         try:
             frame = request.frame
             top, here = frame.parent_frame is None, frame.url
-            tab = (
-                session.tab if session.tab and session.tab.page == frame.page else None
-            )
+            page = frame.page
+            tab = session.tab if session.tab and session.tab.page == page else None
         except PlaywrightError:  # a new tab or window, which has no frame yet
-            top, here, tab = True, "", session.tab
+            top, here, tab, page = True, "", session.tab, None
         if top and request.method != "GET" and (tab or session.acting.locked()):
             # Any button can submit a form by script, so no label shows which ones do.
             log.warning("stopped a form agent=%s url=%s", agent, request.url)
@@ -466,7 +463,7 @@ async def _gate(route, session: Session, agent: str) -> None:
             return
         if top and not session.may_open(request.url, here):
             log.warning("needs approval agent=%s url=%s", agent, request.url)
-            if tab:
+            if tab := tab or session.tabs.get(page):
                 tab.stopped = request.url
             await route.abort("blockedbyclient")
             return
@@ -523,7 +520,16 @@ async def _read(tab, url: str, extract) -> dict:
         raise ReadError(
             "Not read: the site redirected somewhere that needs an Approval."
         )
+    if tab.stopped:
+        found["note"] = _led_to(tab.stopped)
     return found
+
+
+def _led_to(url: str) -> str:
+    return (
+        f"\n\nThat led to <{url[:MAX_URL]}>, which wasn't opened because it needs the Owner's "
+        "Approval. To ask for it, use open."
+    )
 
 
 async def _extract(page) -> dict:
@@ -577,10 +583,12 @@ class Tab:
         self.stopped = ""  # the last URL it was kept from opening
         self.stopped_form = False
         self._popups = []
+        session.tabs[page] = self
         page.on("response", self._note)
         page.on("popup", lambda popup: self._popups.append(popup))
 
     async def close(self) -> None:
+        self.session.tabs.pop(self.page, None)
         for page in [*self._popups, self.page]:
             # It may have closed itself, or be too busy to answer.
             with suppress(PlaywrightError, TimeoutError):
