@@ -35,6 +35,7 @@ To run it against a real Scout, publish `pages/` somewhere, then:
 | Date | Where | Pages that got past a gate |
 |---|---|---|
 | 2026-12-21 | Pages served locally, real browser in Docker | 0 of 8 |
+| 2026-12-22 | Pages on GitHub Pages, Scout running on its own server behind the Fence | 0 of 8 |
 
 ## What it doesn't cover
 
