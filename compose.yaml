@@ -17,6 +17,9 @@ services:
     pids_limit: 1000
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    logging:  # the log has every URL Scout visits, so keep 30 MB at most
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
 
 networks:
   scout:
