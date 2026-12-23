@@ -19,6 +19,8 @@ from scout.browser import (
     to_markdown,
     wait_for_hop_guard,
 )
+from scout.pdf import MAX_BYTES
+from tests.pdfs import make_pdf
 
 URL = "https://argos.co.uk/"
 
@@ -634,6 +636,47 @@ def test_a_file_nobody_asked_for_is_cancelled():
         return download.cancelled
 
     assert asyncio.run(go())
+
+
+@pytest.mark.parametrize(
+    ("pdf", "why"),
+    [
+        (make_pdf(""), "has no text"),
+        (make_pdf("x") + b" " * MAX_BYTES, "over 20 MB"),
+        (b"<html>", "may not be a PDF"),
+    ],
+)
+@pytest.mark.parametrize("downloaded", [False, True])
+def test_a_pdf_that_cannot_be_read_says_why(tmp_path, pdf, why, downloaded):
+    (tmp_path / "file").write_bytes(pdf)
+
+    class Download:
+        url = URL
+
+        async def path(self):
+            return tmp_path / "file"
+
+        async def cancel(self):
+            pass
+
+        delete = cancel
+
+    class Pdf(Page):
+        async def goto(self, url, **options):
+            if downloaded:
+                session = await browser.session("ada")
+                session.downloads[self].set_result(Download())
+                raise PlaywrightError("Page.goto: Download is starting")
+            return self
+
+        headers = property(lambda self: {"content-type": "application/pdf"})
+
+        async def body(self):
+            return pdf
+
+    browser = Browser(Camoufox(Pdf()), Owner())
+    with pytest.raises(ReadError, match=why):
+        asyncio.run(browser.read("ada", URL))
 
 
 def test_verbs_need_an_open_page():

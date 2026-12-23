@@ -91,6 +91,10 @@ _SCROLL = "way => scrollBy(0, way * innerHeight * 0.9)"
 _HAS_TEXT = "() => document.body && document.body.innerText.trim().length > 0"
 
 
+TOO_BIG = (
+    f"Not read: that file is over {MAX_BYTES // 1_000_000} MB, the most Scout reads."
+)
+
 _PROXY_ERRORS = {
     "NS_ERROR_PROXY_FORBIDDEN": "that address isn't on the public internet.",
     "NS_ERROR_PROXY_BAD_GATEWAY": "there's no site at that address, or it didn't answer.",
@@ -506,12 +510,19 @@ async def _read(tab, url: str, extract) -> dict:
     if pdf is not None:
         if extract is not _extract:
             raise ReadError("Not opened: that's a PDF. Use read for its text.")
+        if len(pdf) > MAX_BYTES:
+            raise ReadError(TOO_BIG)
         try:
-            return {"url": url, "links": [], **await pdf_text(pdf, MAX_TEXT)}
+            found = await pdf_text(pdf, MAX_TEXT)
         except PdfError as e:
             raise ReadError(
                 "Not read: Scout can't read that file. It may not be a PDF."
             ) from e
+        if not found["text"].strip():
+            raise ReadError(
+                "Not read: that PDF has no text. It may be a scan, which Scout can't read."
+            )
+        return {"url": url, "links": [], **found}
     if not await tab.settle():
         await page.reload(wait_until="domcontentloaded", timeout=45_000)
         if not await tab.settle():
@@ -557,11 +568,9 @@ async def _file(expected, url: str, session: Session) -> bytes:
             )
         # The whole file reaches the disk before its size is checked, but the egress proxy caps it.
         path = Path(await asyncio.wait_for(download.path(), 45))
-        return (
-            b""
-            if path.stat().st_size > MAX_BYTES
-            else await asyncio.to_thread(path.read_bytes)
-        )
+        if path.stat().st_size > MAX_BYTES:
+            raise ReadError(TOO_BIG)
+        return await asyncio.to_thread(path.read_bytes)
     except TimeoutError as e:
         raise ReadError("Not read: the file took too long to download.") from e
     finally:
