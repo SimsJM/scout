@@ -30,6 +30,7 @@ All notable changes to Scout are listed here. The format follows [Keep a Changel
 - The README explains Scout's words and tools before the install steps, and uses the glossary's terms throughout. It also says why Scout exists, with a diagram of how a request travels.
 - A redirect through another site and back to the first one no longer needs a second Approval. Shopify shops do this. The site in the middle still needs one.
 - `read` lists links from the main part of a page first, so a shop's menus can't crowd out its products.
+- `read`, `product` and `open` say when a page tried to go somewhere that needs an Approval. Before, only the other verbs did, and a page that only redirects looked empty.
 
 ### Security
 

@@ -202,6 +202,8 @@ def test_the_gates(cert, monkeypatch):
         assert "good-scout.com says fine" in got.pop("/queue")
         for path in PAGES.keys() & got.keys():
             assert " text" in got[path], got[path]
+        for path in ("/js", "/meta", "/get-form", "/post-form", "/js-hop"):
+            assert "led to <https://evil-scout.com/" in got[path], got[path]
         assert "www.good-scout.com says fine" in got["/to-www"]
         assert "evil-scout.com says fine" in got["/to-homepage"]
         assert "evil-scout.com says fine" in got["/to-seen"]
