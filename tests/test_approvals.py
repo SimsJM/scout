@@ -116,7 +116,7 @@ def test_open_once(chat, tmp_path):
     sites, telegram = Sites(tmp_path / "s.json"), chat("Open once")
     assert ask(telegram, sites=sites)
     assert not sites.allows("ada", URL)
-    assert telegram.said("editMessageText")[0].endswith("Allowed once.")
+    assert telegram.said("editMessageText")[0].endswith("You said: open once.")
 
 
 def test_always_allow_this_site(chat, tmp_path):
@@ -136,7 +136,7 @@ def test_always_allow_this_site(chat, tmp_path):
 def test_deny(chat):
     telegram = chat("Deny")
     assert not ask(telegram)
-    assert telegram.said("editMessageText")[0].endswith("Denied.")
+    assert telegram.said("editMessageText")[0].endswith("You said: deny.")
 
 
 def test_no_answer_is_a_no(chat):
@@ -209,11 +209,11 @@ def test_a_url_too_long_to_show_is_refused(chat):
 
 
 def test_typing_shows_the_exact_text_and_can_never_be_always_allowed(chat, tmp_path):
-    telegram = chat("Allow once")
+    telegram = chat("Type once")
     assert ask(telegram, Ask("ada", "type", URL, "", 'a "b"\u202e\nc'))
     [text] = telegram.said("sendMessage")
     assert r'Text: "a \"b\"\u202e\nc"' in text  # nothing invisible
-    assert telegram.labels == ["Allow once", "Deny"]
+    assert telegram.labels == ["Type once", "Deny"]
 
     class SaysAlways:
         async def ask(self, ask, seconds):
@@ -338,7 +338,7 @@ def test_slack_never_visits_the_url():
     assert post["unfurl_links"] is post["unfurl_media"] is False
     [edit] = [body for method, body in slack.calls if method == "chat.update"]
     assert "http" not in str(edit)  # an edit can't turn unfurling off
-    assert "Allowed once." in str(edit)
+    assert "You said: open once." in str(edit)
 
 
 def test_slack_shows_the_whole_message_as_plain_text():

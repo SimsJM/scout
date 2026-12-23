@@ -155,7 +155,10 @@ def message(ask: Ask, seconds: int) -> str:
     return text
 
 
-LABELS = {ONCE: "Open once", ALWAYS: "Always allow this site", NO: "Deny"}
+def label(ask: Ask, answer: str) -> str:
+    """What a button says: the verb is what the Agent gets to do."""
+    once = "Open once" if ask.action == "open" else "Type once"
+    return {ONCE: once, ALWAYS: "Always allow this site", NO: "Deny"}[answer]
 
 
 class Buttons:
@@ -169,9 +172,8 @@ class Buttons:
         """A request ID, and (label, data) for each button."""
         rid = secrets.token_urlsafe(9)
         self._waiting[rid] = asyncio.get_running_loop().create_future()
-        labels = LABELS if ask.action == "open" else {ONCE: "Allow once", NO: "Deny"}
         return rid, [
-            (labels[a], f"{a}:{rid}:{self._sign(a, rid)}") for a in ask.answers
+            (label(ask, a), f"{a}:{rid}:{self._sign(a, rid)}") for a in ask.answers
         ]
 
     async def wait(self, rid: str) -> str:
@@ -213,9 +215,7 @@ class Chat:
         try:
             sent = await self._send(text, buttons)
             answer = await self._buttons.wait(rid)
-            outcome = {ONCE: "Allowed once.", ALWAYS: "Always allowed."}.get(
-                answer, "Denied."
-            )
+            outcome = f"You said: {label(ask, answer).lower()}."
             return answer
         finally:
             self._buttons.drop(rid)
