@@ -34,8 +34,8 @@ SESSION_IDLE = (
 )  # seconds without a call before a session and its Seen URLs are dropped
 
 DENIED = (
-    "the Owner didn't approve it. Don't ask again for the same URL. "
-    "Open a homepage, or a link from a page you've read."
+    "the Owner didn't approve it. Stop there: don't ask again, or look for a copy somewhere else. "
+    "Tell the Owner what you couldn't do."
 )
 MAX_ASKS = 3  # for one read, counting redirects
 HOP_GUARD = str(Path(__file__).with_name("hop_guard"))  # a small browser extension
@@ -332,7 +332,7 @@ class Browser:
         if why := verbs.why_not_type(before):
             raise ReadError(f"Not typed: {why}. Scout leaves that to the Owner.")
         if not await self._approvals.ask(Ask(agent, "type", url, reason, text)):
-            raise ReadError("Not typed: the Owner didn't approve it.")
+            raise ReadError(f"Not typed: {DENIED}")
 
         async def act(session):
             # The Owner may have taken minutes, and approved it for the page as it was.
