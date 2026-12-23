@@ -76,6 +76,8 @@ PROXY_ONLY = {
     "network.http.http3.enable": False,
     "network.dns.disablePrefetch": True,
     "media.peerconnection.enabled": False,  # WebRTC
+    # Firefox stops restarting its extensions, the hop guard included, once they've crashed a few times.
+    "extensions.webextensions.crash.threshold": 1_000_000,
 }
 
 # Empty for anything but a web address. A name and password in a URL can disguise the real host.

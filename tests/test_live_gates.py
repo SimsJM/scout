@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import signal
 import ssl
 from contextlib import suppress
 from pathlib import Path
@@ -227,6 +228,34 @@ def test_the_gates(cert, monkeypatch):
 
         assert "good-scout.com/js-hop" in asked  # the attacks really ran
         assert not [a for a in asked if a.startswith("evil") and "q=1" in a], asked
+
+    in_the_browser(cert, monkeypatch, Approvals(Sites("none"), {}, 10), attack)
+
+
+@pytest.mark.skipif(not Path("/proc").exists(), reason="finds the process in /proc")
+def test_the_hop_guard_comes_back_however_often_it_is_killed(cert, monkeypatch):
+    """Linux kills the extension process when memory runs out, and may do it again and again."""
+
+    def kill():
+        killed = 0
+        for comm in Path("/proc").glob("[0-9]*/comm"):
+            with suppress(OSError):  # it ended by itself
+                if comm.read_text().strip() == "WebExtensions":
+                    os.kill(int(comm.parent.name), signal.SIGKILL)
+                    killed += 1
+        return killed
+
+    async def attack(browser, asked):
+        await browser.read("ada", f"{GOOD}/")
+        killed = 0
+        async with asyncio.timeout(60):
+            while killed < 12:  # without the setting, it stays away after about 6
+                killed += kill()
+                await asyncio.sleep(0.3)
+        with pytest.raises(ReadError):
+            await browser.read("ada", f"{GOOD}/302")
+        assert "good-scout.com/302" in asked
+        assert not [a for a in asked if a.startswith("evil")], asked
 
     in_the_browser(cert, monkeypatch, Approvals(Sites("none"), {}, 10), attack)
 
