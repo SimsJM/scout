@@ -34,7 +34,7 @@ class Details:
                 *(fetch_json, self._url, body, headers, self._seconds + 15, self._ca)
             )
             values = answer["texts"]
-            if len(values) != len(placeholders):
+            if not isinstance(values, list) or len(values) != len(placeholders):
                 raise ValueError("a different number of values")
             if not all(v.isprintable() and 1 <= len(v) <= MAX_VALUE for v in values):
                 raise ValueError("a value that can't be typed")
@@ -54,19 +54,40 @@ def _why(error: urllib.error.HTTPError) -> str:
         return f"status {error.code}"
 
 
-def hide(text: str, hidden: dict[str, str]) -> str:
-    """Put the placeholders back where a page shows the values it was given.
+def hide(shown, hidden: dict[str, str]):
+    """Put the placeholders back where a page shows the values it was given, in text or in what holds it.
 
     Ignores case, spaces and dashes, and finds values written in a URL. shortcut: a page that encodes a
     value some other way gets it past this, so it's a courtesy, not a gate.
     """
+    # A placeholder that's there already stays as it is.
+    names, patterns = [], ["|".join(re.escape(name) for name in hidden.values())]
     for value in sorted(hidden, key=len, reverse=True):
         core = re.sub(r"[\s-]", "", value)
         if len(core) < 3:  # would hit ordinary text
             continue
         one = [f"(?:{re.escape(c)}|{re.escape(quote(c, safe=''))})" for c in core]
-        pattern = (
-            r"(?<![A-Za-z0-9])" + r"(?:[\s+-]|%20)?".join(one) + r"(?![A-Za-z0-9])"
+        start = (
+            r"(?:(?<![A-Za-z0-9])|(?<=%[0-9A-Fa-f]{2}))"  # the 0 of %20 isn't a word
         )
-        text = re.sub(pattern, lambda _, v=value: hidden[v], text, flags=re.IGNORECASE)
-    return text
+        between = (
+            r"(?:[\s+-]|%20){0,3}"  # a limit, or a page of plus signs takes minutes
+        )
+        patterns.append(f"({start}{between.join(one)}(?![A-Za-z0-9]))")
+        names.append(hidden[value])
+    if not names:
+        return shown
+    pattern = re.compile("|".join(patterns), re.IGNORECASE)
+
+    def swap(it):
+        if isinstance(it, str):
+            return pattern.sub(
+                lambda m: names[m.lastindex - 1] if m.lastindex else m[0], it
+            )
+        if isinstance(it, list):
+            return [swap(x) for x in it]
+        if isinstance(it, dict):
+            return {key: swap(x) for key, x in it.items()}
+        return it
+
+    return swap(shown)

@@ -139,6 +139,9 @@ def test_words_that_only_look_sensitive(words):
     [
         *("Pay now", "Place order", "Buy it now", "Complete payment", "Subscribe"),
         *("Confirm booking", "placeOrder", "Submit payment", "", "   ", "a" * 301),
+        *("Book", "Add to basket and pay now", "Add x to basket. Place order"),
+        *("Book now", "Reserve now", "Send payment", "Proceed with payment", "Reorder"),
+        *("placeorder", "Start your membership", "Complete your subscription"),
     ],
 )
 def test_press_refuses_these_whatever_the_owner_says(words):
@@ -150,6 +153,9 @@ def test_press_refuses_these_whatever_the_owner_says(words):
     [
         *("Add to basket", "Go to checkout", "Continue to delivery", "Submit"),
         *("Continue to payment", "Confirm address", "Save and continue"),
+        *("Proceed to payment", "Start checkout", "My orders"),
+        *("Add The Jungle Book to basket", "Add to bag: Book Light"),
+        *("Add Order of the Phoenix to your basket", "Family Reserve Merlot: add"),
     ],
 )
 def test_press_asks_the_owner_about_these(words):
@@ -158,5 +164,18 @@ def test_press_asks_the_owner_about_these(words):
 
 def test_press_asks_about_a_delivery_choice_that_mentions_ordering():
     words = {"words": "Next day, order by 8pm"}
-    assert not why_not_press(PLAIN | words | {"type": "radio"})
+    radio = {"type": "radio", "tag": "INPUT"}
+    assert not why_not_press(PLAIN | words | radio)
+    assert not why_not_press(PLAIN | radio | {"words": "Pay by card"})
+    assert why_not_press(PLAIN | radio | {"words": "Place order and pay now"})
+    # A link can call itself a radio button.
+    assert why_not_press(PLAIN | words | {"type": "radio", "tag": "A"})
     assert why_not_press(PLAIN | words)
+
+
+@pytest.mark.parametrize(
+    "words", ["Reorder", "Proceed with payment", "Start free trial", "placeorder"]
+)
+def test_click_refuses_whatever_press_refuses(words):
+    assert why_not_click(PLAIN | {"words": words})
+    assert why_not_press(PLAIN | {"words": words})

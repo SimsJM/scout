@@ -39,7 +39,7 @@ def make_app(config: Config, browser):
         try:
             return await getattr(browser, verb)(agent, *details)
         except (ReadError, SearchError) as e:
-            raise ToolError(str(e)) from e
+            raise ToolError(browser.hide(agent, str(e))) from e
 
     @server.tool(
         description="Read a web page or PDF: its main text and visible links, as markdown. "

@@ -9,7 +9,7 @@ Scout is built for one Owner and a few Agents. It assumes that any web page may 
 | A page tells the Agent to put a secret in a made-up URL | The provenance rule: only Seen URLs and homepages open without an Approval. It covers redirects, scripts, forms and new windows too. Only a redirect back to the site a visit started from is let through, because the sites wrote that URL |
 | A hijacked Agent approves itself | Approvals go to the Owner's Telegram or Slack, or to an Approver, where the Agent can't answer. No answer counts as no |
 | A misleading Approval message | It shows the full URL, the real spelling of lookalike sites, and the Agent's reason marked as the Agent's words. Hidden characters are made visible |
-| The Agent pays, orders or submits | `click` refuses submit buttons and anything whose label says something like pay, buy or confirm. If a button submits a form by script, Scout stops the form. `press` clicks such a button after an Approval that shows its words, and lets one form through, to the same site only. It refuses to pay or order whatever you answer |
+| The Agent pays, orders or submits | `click` refuses submit buttons and anything whose label says something like pay, buy or confirm. If a button submits a form by script, Scout stops the form. `press` clicks such a button after an Approval that shows its words. Then one form can leave the page you approved, and only to the same site (except in a frame: see below). It refuses anything labelled pay or order whatever you answer, but it goes by the label: see below |
 | The Agent types a secret into a page | `type` and `fill` need an Approval showing the exact text, and refuse password, card and one-time-code fields |
 | The Agent learns your address or passport number | It writes a placeholder such as `{{home.postcode}}`. After your Approval, the details provider gives the value to Scout, not to the Agent. Scout puts the placeholder back wherever a page shows the value: see below |
 | A page reaches your router or another device | All browser traffic goes through Scout's egress proxy, which refuses private addresses. The Fence, outside the container, backs it up |
@@ -28,7 +28,7 @@ The [injection suite](../bench/injection/README.md) tests these with 9 hostile p
 
 **Scripts on a page.** Once a page is open, its scripts can contact other sites, as in any browser. They can't see what the Agent knows, but they do see approved text as soon as it's typed.
 
-**Details that a page shows in disguise.** Scout hides a filled-in value from the Agent in any page it shows, in any spacing or case, and in links. A hostile page could still show it some other way, such as backwards. A value of one or two characters isn't hidden.
+**Details that a page shows in disguise.** Scout hides a filled-in value from the Agent in any page it shows, in any spacing or case, and in links. A hostile page could still show it some other way, such as backwards. A value of one or two characters isn't hidden. The hiding itself can give a value away: on a page that lists postcodes, the one that's hidden is yours. It works on any site, not only where the value was typed, and a few hundred pages list every postcode in the UK. So a hijacked Agent can work out a value like that. Placeholders keep your details out of the Agent's memory and messages, and don't make them secret from an Agent that hunts for them.
 
 **Approving without reading.** Scout can't help if you tap yes on a URL with a secret in it.
 
@@ -36,7 +36,7 @@ The [injection suite](../bench/injection/README.md) tests these with 9 hostile p
 
 **False claims.** Scout doesn't check whether a page tells the truth. A page can still mislead the Agent, and so mislead you.
 
-**Buttons that act without a form.** Many sites send an order or a message from a script, without submitting a form. Scout can stop those only by the button's label. The same goes for a link that does something as soon as it's opened. So don't sign Scout's browser in anywhere: without an account or a card, there's little a click can do.
+**Buttons that act without a form.** Many sites send an order or a message from a script, without submitting a form. Scout can stop those only by the button's label. A form sent into a frame isn't stopped either: it can go to any site, with a plain `click` and no Approval. And a button that says only "Continue" can place an order, with `press` as well: you see the page and the words, and Scout can't know more than they say. The same goes for a link that does something as soon as it's opened. So don't sign Scout's browser in anywhere. Without an account or a card there's little a click can do, but once `fill` has typed your name and address, a shop that sends an invoice or takes cash on delivery needs nothing more.
 
 **English only.** `click`, `press` and `type` recognise English words. In other languages, Scout still refuses anything that submits a form and any real password field, but it may miss a "pay" button outside a form, or a card field.
 
