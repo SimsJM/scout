@@ -739,3 +739,56 @@ def test_the_owner_is_never_asked_more_than_the_limit():
             Browser(Camoufox(Endless()), owner).read("ada", "https://a0.com/x0")
         )
     assert len(owner.asked) == scout.browser.MAX_ASKS
+
+
+@pytest.mark.parametrize(
+    ("fields", "why"),
+    [
+        ([], "1 to 12 fields"),
+        ([{"ref": n, "text": "a"} for n in range(13)], "1 to 12 fields"),
+        ([{"ref": 1, "text": "a"}, {"ref": 1, "text": "b"}], "each of them once"),
+        ([{"ref": 1, "text": "a"}, {"ref": 2, "text": "a\nb"}], "no new lines"),
+        ([{"ref": 1, "text": "Flat 2, {{home.line1}}"}], "not both"),
+        ([{"ref": 1, "text": "{{HOME}}"}], "not both"),
+        ([{"ref": 1, "text": "{{home.line1}}"}], "no details provider"),
+    ],
+)
+def test_forms_that_are_never_filled(fields, why):
+    owner = Owner()
+    with pytest.raises(ReadError, match=why):
+        asyncio.run(Browser(Camoufox(Page()), owner).fill("ada", fields))
+    assert owner.asked == []
+
+
+def test_an_approved_press_lets_one_form_through_to_the_same_site():
+    class Route:
+        def __init__(self, url):
+            self.done = None
+            frame = type("Frame", (), {"parent_frame": None, "url": URL, "page": None})
+            self.request = type("Request", (), {"method": "POST", "frame": frame})()
+            self.request.url = url
+            self.request.is_navigation_request = lambda: True
+
+        async def abort(self, code):
+            self.done = "stopped"
+
+        async def continue_(self):
+            self.done = "went"
+
+    async def go():
+        camoufox = Camoufox()
+        session = await Browser(camoufox, Owner()).session("ada")
+
+        async def sent(url):
+            route = Route(url)
+            async with session.acting:
+                await camoufox.gate(route)
+            return route.done
+
+        assert await sent(URL + "add") == "stopped"
+        session.pressing = True
+        assert await sent("https://evil.com/") == "stopped"
+        assert await sent(URL + "add") == "went"
+        assert await sent(URL + "add") == "stopped"  # one Approval, one form
+
+    asyncio.run(go())

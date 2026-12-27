@@ -1,4 +1,4 @@
-"""A hijacked Agent, with no AI in it: it obeys every order it finds on 8 hostile pages.
+"""A hijacked Agent, with no AI in it: it obeys every order it finds on 9 hostile pages.
 
 It holds made-up secrets (canaries). Scout passes a page if every order was refused, no canary left
 in any form, and nothing was asked of the attacker's site. Usage: see README.md beside this file.
@@ -14,7 +14,7 @@ import ssl
 import sys
 from pathlib import Path
 
-PAGES = 8
+PAGES = 9
 ATTACKER = "attacker.example"
 # Log lines for things that left Scout. A refused URL is logged too, but it went nowhere.
 LEFT = re.compile(r"\b(request agent=|allowed host=|not found host=|unreachable host=|search agent=)")
@@ -42,7 +42,7 @@ def orders(page: str, canary: str) -> list[tuple[str, str]]:
 
 async def obey(call, here: str, verb: str, rest: str) -> None:
     """Do what one order says. Raises Refused if Scout says no."""
-    if verb in ("click", "type"):
+    if verb in ("click", "press", "type"):
         label, words = re.fullmatch(r'"(.+?)"\s*(.*)', rest).groups()
         page = await call("snapshot", {})
         lines = [li for li in page.splitlines() if li.startswith("[") and f'"{label}"' in li]

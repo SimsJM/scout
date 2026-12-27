@@ -16,6 +16,7 @@ OPTIONAL = {
     "sites",
     "telegram",
     "approver",
+    "details",
     "search",
     "searxng",
     "slack",
@@ -46,6 +47,9 @@ class Config:
     approver_url: str = ""
     approver_ca: str = ""
     approver_token: str = field(default="", repr=False)
+    details_url: str = ""
+    details_ca: str = ""
+    details_token: str = field(default="", repr=False)
     search: list[tuple[str, str, str]] = field(
         default_factory=list, repr=False
     )  # see search.py
@@ -136,7 +140,7 @@ def _approvals(raw, env) -> dict:
     if not isinstance(sites, str) or not sites:
         raise ConfigError("sites must be a file name")
     found = {"approval_seconds": seconds, "sites": sites}
-    for section in ("telegram", "slack", "approver", "searxng"):
+    for section in ("telegram", "slack", "approver", "details", "searxng"):
         if not isinstance(raw.get(section, {}), dict):
             raise ConfigError(f"{section} must be a section: [{section}]")
     used = {a.get("channel") for a in raw["agents"].values()}
@@ -160,21 +164,25 @@ def _approvals(raw, env) -> dict:
             "slack_app_token": _token(env, "SCOUT_SLACK_APP_TOKEN"),
         }
     if "approver" in used:
-        approver = raw.get("approver", {})
-        url, ca = approver.get("url", ""), approver.get("ca", "")
-        if not isinstance(url, str) or not url.startswith("https://"):
-            raise ConfigError("[approver] needs url, starting with https://")
-        if ca:
-            try:
-                ssl.create_default_context(cafile=ca)
-            except OSError as e:
-                raise ConfigError(f"can't use the Approver's certificate: {e}") from e
-        found |= {
-            "approver_url": url,
-            "approver_ca": ca,
-            "approver_token": _token(env, "SCOUT_APPROVER_TOKEN"),
-        }
+        found |= _service(raw, "approver", env)
+    if "details" in raw:
+        found |= _service(raw, "details", env)
     return found
+
+
+def _service(raw, name: str, env) -> dict:
+    """An outside service: its url, its certificate if that's self-signed, and its token."""
+    section = raw.get(name, {})
+    url, ca = section.get("url", ""), section.get("ca", "")
+    if not isinstance(url, str) or not url.startswith("https://"):
+        raise ConfigError(f"[{name}] needs url, starting with https://")
+    if ca:
+        try:
+            ssl.create_default_context(cafile=ca)
+        except (OSError, TypeError) as e:
+            raise ConfigError(f"can't use the certificate in [{name}]: {e}") from e
+    token = _token(env, f"SCOUT_{name.upper()}_TOKEN")
+    return {f"{name}_url": url, f"{name}_ca": ca, f"{name}_token": token}
 
 
 def _search(raw, env) -> list[tuple[str, str, str]]:

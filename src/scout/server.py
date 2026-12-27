@@ -1,6 +1,7 @@
 """The MCP server. Every request needs an Agent's token before anything else sees it."""
 
 import logging
+from typing import TypedDict
 
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -19,6 +20,11 @@ RULE = (
 )
 
 
+class Field(TypedDict):
+    ref: int
+    text: str
+
+
 def make_app(config: Config, browser):
     server = MCPServer(
         "scout",
@@ -28,7 +34,8 @@ def make_app(config: Config, browser):
     async def run(ctx: Context, verb: str, *details):
         agent = ctx.request_context.request.state.agent
         # What it wants to type is left out here: only the Owner sees that.
-        log.info("%s agent=%s %s", verb, agent, details[0] if details else "")
+        shown = details[0] if details and verb != "fill" else ""
+        log.info("%s agent=%s %s", verb, agent, shown)
         try:
             return await getattr(browser, verb)(agent, *details)
         except (ReadError, SearchError) as e:
@@ -76,6 +83,27 @@ def make_app(config: Config, browser):
     )
     async def type_(ref: int, text: str, ctx: Context, reason: str = "") -> str:
         return await run(ctx, "type", ref, text, reason)
+
+    @server.tool(
+        description="Type into several fields at once, such as a delivery address, with one Approval. "
+        "By the same rules as type. "
+        + (
+            "For the Owner's details, give a placeholder such as {{home.postcode}} as the text: "
+            "it's filled in for you, and you won't see the value."
+            if config.details_url
+            else ""
+        )
+    )
+    async def fill(fields: list[Field], ctx: Context, reason: str = "") -> str:
+        return await run(ctx, "fill", fields, reason)
+
+    @server.tool(
+        description="Press something that click refuses because it submits or confirms, such as "
+        '"Add to basket" or "Continue to delivery". The Owner must approve each one: say why in '
+        "`reason`. Refuses anything that pays or orders."
+    )
+    async def press(ref: int, ctx: Context, reason: str = "") -> str:
+        return await run(ctx, "press", ref, reason)
 
     @server.tool(description="Choose an option, by its label, in a list by number.")
     async def select(ref: int, option: str, ctx: Context) -> str:

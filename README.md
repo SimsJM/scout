@@ -76,9 +76,12 @@ What the Agent can do:
 | `search` | Searches the web through SearXNG or Brave | No |
 | `read`, `product`, `open` | Read a page or PDF, get a product's price and stock, or open a page to use | Not for a Seen URL, a site's homepage or a site you always allow. Any other URL does |
 | `snapshot`, `click`, `select`, `scroll`, `back` | Use the open page | No, but Scout refuses to pay, order or submit a form |
-| `type` | Types into a field on the open page | Always, and you see the exact text. Password, card and one-time-code fields are refused |
+| `type`, `fill` | Type into one field on the open page, or several at once | Always, and you see the exact text. Password, card and one-time-code fields are refused |
+| `press` | Presses what `click` refuses, such as "Continue to delivery" | Always, and you see its words. Anything that pays or orders is refused, whatever you answer |
 
 Approvals reach you on Telegram, Slack or an Approver, where the Agent can't answer them.
+
+The Agent doesn't need to know your address to have something delivered. With a [details provider](docs/details-spec.md), it types a placeholder such as `{{home.postcode}}`, and the page gets the value without the Agent seeing it.
 
 The [threat model](docs/threat-model.md) says what this does and doesn't protect against.
 
@@ -162,7 +165,7 @@ Scout speaks MCP over HTTPS at `https://<machine>:8443/mcp`. Your Agent's app mu
 
 - send the header `Authorization: Bearer <token>`
 - trust `cert.pem`, which is self-signed. Copy it to the Agent's machine, but never copy `key.pem`
-- wait at least two minutes longer than `approval_seconds` for an answer, because `read`, `product`, `open` and `type` can wait for your Approval.
+- wait at least two minutes longer than `approval_seconds` for an answer, because `read`, `product`, `open`, `type`, `fill` and `press` can wait for your Approval. `fill` can wait twice as long if your details provider asks you too.
 
 Apps tried so far:
 
@@ -211,7 +214,7 @@ uv run --env-file .env python -m scout                 # https://localhost:8443/
 
 CI runs the lint checks, the unit tests and a gitleaks scan on every pull request and every push to `main`.
 
-Design docs: [plan](PLAN.md) · [glossary](GLOSSARY.md) · [decision records](docs/adr/) · [Approver spec](docs/approver-spec.md) · [threat model](docs/threat-model.md) · [security policy](SECURITY.md) · [related work](docs/related-work.md) · [changelog](CHANGELOG.md).
+Design docs: [plan](PLAN.md) · [glossary](GLOSSARY.md) · [decision records](docs/adr/) · [Approver spec](docs/approver-spec.md) · [details provider spec](docs/details-spec.md) · [threat model](docs/threat-model.md) · [security policy](SECURITY.md) · [related work](docs/related-work.md) · [changelog](CHANGELOG.md).
 
 ## How Scout is built
 

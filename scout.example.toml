@@ -27,3 +27,7 @@ owner = 123456789  # your numeric Telegram ID. Send the bot /start once, or it c
 # [approver]      # its token: SCOUT_APPROVER_TOKEN. See docs/approver-spec.md
 # url = "https://approver.example/ask"
 # ca = "approver.pem"  # only if its certificate is self-signed
+
+# [details]       # fills in placeholders such as {{home.postcode}}. Its token: SCOUT_DETAILS_TOKEN. See docs/details-spec.md
+# url = "https://details.example/fill"
+# ca = "details.pem"  # only if its certificate is self-signed

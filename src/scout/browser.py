@@ -1,6 +1,7 @@
 """The browser: one Camoufox, with a separate session (cookies and storage) for each Agent."""
 
 import asyncio
+import json
 import logging
 import time
 from collections.abc import Callable
@@ -14,7 +15,8 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from scout import verbs
-from scout.approvals import STOP, Ask, NotApproved
+from scout.approvals import STOP, Ask, NotApproved, one_line
+from scout.details import PLACEHOLDER, DetailsError, hide
 from scout.homepage import is_homepage, same_site, site_of
 from scout.pdf import MAX_BYTES, PdfError, pdf_text
 from scout.product import find_product
@@ -28,6 +30,7 @@ MAX_PAGES = 4  # open at once, across all Agents
 MAX_HOPS = 10
 MAX_LOAD = 120  # seconds for one page, whatever it does
 MAX_TYPED = 500
+MAX_FIELDS = 12  # in one Approval
 MIN_GAP = 3  # seconds between loads of one site
 SESSION_IDLE = (
     60 * 60
@@ -126,6 +129,8 @@ class Session:
     downloads: dict = field(
         default_factory=dict
     )  # page -> a future, if we expect a file from it
+    pressing: bool = False  # the Owner approved a press, so one form may go
+    hidden: dict = field(default_factory=dict)  # values the Agent mustn't see
 
     def may_open(self, url: str, here: str = "") -> bool:
         """The provenance rule. `here` is the page the browser is on, if any."""
@@ -169,8 +174,9 @@ class Pace:
 
 
 class Browser:
-    def __init__(self, camoufox, approvals, search=None):
+    def __init__(self, camoufox, approvals, search=None, details=None):
         self._camoufox, self._approvals, self._search = camoufox, approvals, search
+        self._details = details
         self._sessions = {}
         self._lock = asyncio.Lock()
         self._pages = asyncio.Semaphore(MAX_PAGES)
@@ -215,11 +221,11 @@ class Browser:
         """A page's text and links, or a PDF's text."""
         session, found = await self._visit(agent, url, reason, _extract)
         session.seen.update(href for _, href in found["links"])
-        return to_markdown(found) + found.get("note", "")
+        return hide(to_markdown(found) + found.get("note", ""), session.hidden)
 
     async def product(self, agent: str, url: str, reason: str = "") -> dict:
-        _, found = await self._visit(agent, url, reason, _extract_product)
-        return found
+        session, found = await self._visit(agent, url, reason, _extract_product)
+        return json.loads(hide(json.dumps(found, ensure_ascii=False), session.hidden))
 
     async def _visit(self, agent: str, url: str, reason: str, extract):
         """Open a URL, asking the Owner if need be, and return the session and what `extract` finds."""
@@ -289,8 +295,8 @@ class Browser:
                 await before["handle"].dispose()
 
     async def open(self, agent: str, url: str, reason: str = "") -> str:
-        _, found = await self._visit(agent, url, reason, verbs.find)
-        return verbs.to_text(found) + found.get("note", "")
+        session, found = await self._visit(agent, url, reason, verbs.find)
+        return hide(verbs.to_text(found) + found.get("note", ""), session.hidden)
 
     async def snapshot(self, agent: str) -> str:
         return await self._act(agent, None)
@@ -299,7 +305,11 @@ class Browser:
         async def act(session):
             handle, about = await self._element(session, ref)
             if why := verbs.why_not_click(about):
-                raise ReadError(f"Not clicked: {why}. Scout leaves that to the Owner.")
+                can_ask = not verbs.why_not_press(about)
+                leaves = (
+                    "leaves that to the Owner" if not can_ask else "can ask: use press"
+                )
+                raise ReadError(f"Not clicked: {why}. Scout {leaves}.")
             await handle.click(timeout=5_000)
 
         return await self._act(agent, act)
@@ -329,31 +339,106 @@ class Browser:
 
         return await self._act(agent, act)
 
+    async def press(self, agent: str, ref: int, reason: str = "") -> str:
+        """Click what click refuses, such as "Continue to delivery", once the Owner says yes."""
+        session, tab, url, (before,) = await self._look(agent, [ref])
+        if why := verbs.why_not_press(before):
+            raise ReadError(f"Not pressed: {why}. Scout leaves that to the Owner.")
+        words = " ".join(before["words"].split())
+        await self._approve(Ask(agent, "press", url, reason, words), "Not pressed")
+
+        async def act(session):
+            (handle,) = await self._same(
+                session, tab, url, [ref], [before], "Not pressed"
+            )
+            session.pressing = True
+            await handle.click(timeout=5_000)
+
+        try:
+            return await self._act(agent, act)
+        finally:
+            session.pressing = False
+
     async def type(self, agent: str, ref: int, text: str, reason: str = "") -> str:
-        """Type into a field, once the Owner has seen the exact text and said yes."""
-        if not text.isprintable() or not 1 <= len(text) <= MAX_TYPED:
+        return await self.fill(agent, [{"ref": ref, "text": text}], reason)
+
+    async def fill(self, agent: str, fields: list[dict], reason: str = "") -> str:
+        """Type into fields, once the Owner has seen the exact text of all of them and said yes."""
+        refs, texts = [f["ref"] for f in fields], [f["text"] for f in fields]
+        if not 1 <= len(fields) <= MAX_FIELDS or len(set(refs)) != len(refs):
+            raise ReadError(
+                f"Not typed: use 1 to {MAX_FIELDS} fields, each of them once."
+            )
+        if not all(t.isprintable() and 1 <= len(t) <= MAX_TYPED for t in texts):
             raise ReadError(
                 f"Not typed: use 1 to {MAX_TYPED} characters, with no new lines."
             )
+        wanted = [t for t in texts if "{{" in t]
+        if not all(PLACEHOLDER.fullmatch(t) for t in wanted):
+            raise ReadError(
+                "Not typed: a field takes plain text, or one placeholder such as {{home.postcode}}, "
+                "not both."
+            )
+        if wanted and not self._details:
+            raise ReadError("Not typed: Scout has no details provider to fill that in.")
+        session, tab, url, before = await self._look(agent, refs)
+        for about in before:
+            if why := verbs.why_not_type(about):
+                raise ReadError(f"Not typed: {why}. Scout leaves that to the Owner.")
+        shown = texts[0]
+        if len(texts) > 1:
+            names = [session.found["shown"][ref - 1]["text"] for ref in refs]
+            shown = "; ".join(
+                f"{one_line(name, 40) or 'a field'}: {text}"
+                for name, text in zip(names, texts, strict=True)
+            )
+            if len(shown) > MAX_TYPED:
+                raise ReadError(
+                    "Not typed: that's too much to show the Owner at once. Use fewer fields."
+                )
+        await self._approve(Ask(agent, "type", url, reason, shown), "Not typed")
+        values = {}
+        if wanted:
+            try:
+                found = await self._details.fill(wanted, urlsplit(url).hostname)
+            except DetailsError as e:
+                raise ReadError(f"Not typed: {e}.") from None
+            values = dict(zip(wanted, found, strict=True))
+            # Before typing, because the page may show them at once.
+            session.hidden |= {value: name for name, value in values.items()}
+
+        async def act(session):
+            handles = await self._same(session, tab, url, refs, before, "Not typed")
+            for handle, text in zip(handles, texts, strict=True):
+                try:
+                    await handle.fill(values.get(text, text), timeout=5_000)
+                except PlaywrightError as e:  # its message holds what was typed
+                    raise ReadError(
+                        "Not typed: a field didn't take the text. Take a snapshot to see the page."
+                    ) from None if text in values else e
+
+        return await self._act(agent, act)
+
+    async def _look(self, agent: str, refs: list[int]):
+        """What these elements are now, for the Owner to approve."""
         with _explained():
             session = await self.session(agent)
             async with session.acting:
-                _, before = await self._element(session, ref)
-                tab, url = session.tab, session.tab.page.url
-        if why := verbs.why_not_type(before):
-            raise ReadError(f"Not typed: {why}. Scout leaves that to the Owner.")
-        await self._approve(Ask(agent, "type", url, reason, text), "Not typed")
+                before = [(await self._element(session, ref))[1] for ref in refs]
+                return session, session.tab, session.tab.page.url, before
 
-        async def act(session):
-            # The Owner may have taken minutes, and approved it for the page as it was.
-            handle, now = await self._element(session, ref)
-            if session.tab is not tab or tab.page.url != url or now != before:
-                raise ReadError(
-                    "Not typed: the page changed while the Owner was being asked."
-                )
-            await handle.fill(text, timeout=5_000)
-
-        return await self._act(agent, act)
+    async def _same(self, session, tab, url, refs, before, otherwise: str) -> list:
+        """The elements, if nothing changed. The Owner may have taken minutes, and approved the page as it was."""
+        now = [await self._element(session, ref) for ref in refs]
+        if (
+            session.tab is not tab
+            or tab.page.url != url
+            or [about for _, about in now] != before
+        ):
+            raise ReadError(
+                f"{otherwise}: the page changed while the Owner was being asked."
+            )
+        return [handle for handle, _ in now]
 
     async def _element(self, session: Session, ref: int):
         if not session.tab:
@@ -393,10 +478,13 @@ class Browser:
                 await self._keep(session, tab, found)
                 text = verbs.to_text(found)
                 if before.stopped_form:
-                    text += "\n\nThat tried to submit a form. Scout leaves that to the Owner."
+                    text += (
+                        "\n\nThat tried to submit a form, and Scout stopped it. "
+                        "To ask the Owner for it, use press."
+                    )
                 if tab.stopped:
                     text += _led_to(tab.stopped)
-                return text
+                return hide(text, session.hidden)
 
     async def search(self, agent: str, query: str) -> str:
         results = await self._search(agent, query)
@@ -465,11 +553,14 @@ async def _gate(route, session: Session, agent: str) -> None:
             top, here, tab, page = True, "", session.tab, None
         if top and request.method != "GET" and (tab or session.acting.locked()):
             # Any button can submit a form by script, so no label shows which ones do.
-            log.warning("stopped a form agent=%s url=%s", agent, request.url)
-            if tab:
-                tab.stopped_form = True
-            await route.abort("blockedbyclient")
-            return
+            if session.pressing and same_site(here, request.url):
+                session.pressing = False  # the one form the Owner approved
+            else:
+                log.warning("stopped a form agent=%s url=%s", agent, request.url)
+                if tab:
+                    tab.stopped_form = True
+                await route.abort("blockedbyclient")
+                return
         if top and not session.may_open(request.url, here):
             log.warning("needs approval agent=%s url=%s", agent, request.url)
             if tab := tab or session.tabs.get(page):

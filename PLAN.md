@@ -39,7 +39,7 @@ A self-hosted, open-source (MIT) browsing server that lets an AI **Agent** searc
 - Element refs for `click(ref)` follow guarded-browser-mcp's numbered-actionable-elements approach (MIT, credited).
 - No code execution, no `evaluate`, no file upload, ever.
 
-**v0.2:** a separate final-action tool, which always needs an Approval; the details provider hook (placeholders like `{{home.address}}` are filled after an Approval and never shown to the Agent); a guest profile per task; a signed-in profile that reaches only sites where the Owner signed in through takeover, and never payment providers.
+**v0.2:** a separate final-action tool, `press`, which always needs an Approval and never pays or orders; `fill`, for several fields with one Approval; the details provider hook (placeholders like `{{home.line1}}` are filled after an Approval and never shown to the Agent); a guest profile per task; a signed-in profile that reaches only sites where the Owner signed in through takeover, and never payment providers.
 
 **v0.3:** `handover()`, live takeover of the browser from the Owner's phone over a private network. KasmVNC (as in guarded-browser-mcp) is the first candidate; noVNC and Neko are the alternatives.
 

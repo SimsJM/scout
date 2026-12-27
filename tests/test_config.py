@@ -82,7 +82,7 @@ def test_good_config(tmp_path, cert):
         (
             APPROVER | {"approver": '{ url = "https://a.example/", ca = "/nope.pem" }'},
             ENV,
-            "Approver's certificate",
+            r"certificate in \[approver\]",
         ),
         ({"cert": '"/nope.pem"'}, ENV, "certificate"),
         ({"port": "= ="}, ENV, "not valid TOML"),
@@ -157,3 +157,16 @@ def test_listing_and_forgetting_always_allowed_sites(tmp_path, cert):
     assert scout("forget", "ada", "ikea.com") == (0, "Forgotten.")
     assert scout("forget", "ada", "ikea.com")[0] == 1
     assert scout("sites") == (0, "ada: argos.co.uk")
+
+
+def test_a_details_provider(tmp_path, cert):
+    section = {"details": '{ url = "https://d.example/fill" }'}
+    with pytest.raises(ConfigError, match="SCOUT_DETAILS_TOKEN"):
+        load(write(tmp_path, cert, **section), ENV)
+    config = load(
+        write(tmp_path, cert, **section), ENV | {"SCOUT_DETAILS_TOKEN": "d" * 32}
+    )
+    assert config.details_url == "https://d.example/fill"
+    assert "d" * 32 not in repr(config)
+    with pytest.raises(ConfigError, match=r"\[details\] needs url"):
+        load(write(tmp_path, cert, details='{ url = "http://d.example" }'), ENV)
