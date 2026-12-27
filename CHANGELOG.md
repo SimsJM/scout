@@ -26,6 +26,7 @@ All notable changes to Scout are listed here. The format follows [Keep a Changel
 
 - The Docker image includes `libegl1`, so the browser has WebGL. Without it Boots didn't load its products, and Amazon refused.
 - `compose.yaml` limits Scout's log to 30 MB. It had no limit.
+- `compose.yaml` limits Scout to 3 GB of memory instead of 4 GB, so it can't use up a machine with the recommended 4 GB.
 - After a no, Scout tells the Agent to stop and say so. Before, it suggested other links, and an Agent asked again for a copy on another site.
 - Scout tells the Agent when the Owner didn't answer or couldn't be asked. Before, it always said the Owner hadn't approved. A second request made at the same time now waits its turn, up to 45 seconds, instead of being refused.
 - The README explains Scout's words and tools before the install steps, and uses the glossary's terms throughout. It also says why Scout exists, with a diagram of how a request travels.

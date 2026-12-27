@@ -13,7 +13,7 @@ services:
     networks: [scout]
     dns: [1.1.1.1, 9.9.9.9]  # the Fence blocks a DNS server on your own network
     shm_size: 1gb
-    mem_limit: 4gb
+    mem_limit: 3gb  # keep this at least 1 GB below what the machine has
     pids_limit: 1000
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
