@@ -60,7 +60,11 @@ def test_no_product(blocks):
         ({"lowPrice": "3", "highPrice": "9"}, 3.0),
         ({"priceSpecification": {"price": "7.5"}}, 7.5),
         ({"priceSpecification": [{"price": 7.5}]}, 7.5),
-        ({"price": "£5"}, None),  # not a number, so not guessed at
+        ({"price": "£1,299.99"}, 1299.99),
+        ({"price": "$ 5"}, 5.0),
+        ({"price": "", "lowPrice": "3"}, 3.0),
+        ({"price": "from £5"}, None),  # not a number, so not guessed at
+        ({"price": "£"}, None),
         ({"price": "1.299,00"}, None),
         ({"price": True}, None),
         ({"price": -1}, None),
@@ -72,6 +76,26 @@ def test_prices(offer, price):
     offer["availability"] = "InStock"
     product = KETTLE | {"offers": [offer]}
     assert find_product([json.dumps(product)])["offers"][0]["price"] == price
+
+
+@pytest.mark.parametrize(
+    ("offer", "currency"),
+    [
+        ({"price": "£5"}, "GBP"),
+        ({"price": "$5"}, ""),
+        ({"price": "$5", "priceCurrency": "AUD"}, "AUD"),
+        ({"price": 5}, ""),
+    ],
+)
+def test_the_currency_from_a_symbol(offer, currency):
+    [found] = find_product([json.dumps(KETTLE | {"offers": offer})])["offers"]
+    assert found["currency"] == currency
+
+
+def test_offers_inside_an_offer():
+    group = {"@type": "AggregateOffer", "offers": [{"price": "5"}, {"price": "6"}]}
+    found = find_product([json.dumps(KETTLE | {"offers": group})])
+    assert [offer["price"] for offer in found["offers"]] == [5, 6]
 
 
 def test_a_product_with_an_offer_comes_first():

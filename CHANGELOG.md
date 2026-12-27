@@ -31,6 +31,8 @@ All notable changes to Scout are listed here. The format follows [Keep a Changel
 - Scout tells the Agent when the Owner didn't answer or couldn't be asked. Before, it always said the Owner hadn't approved. A second request made at the same time now waits its turn, up to 45 seconds, instead of being refused.
 - The README explains Scout's words and tools before the install steps, and uses the glossary's terms throughout. It also says why Scout exists, with a diagram of how a request travels.
 - `read` says when a PDF is over 20 MB, or has no text because it's a scan. Before, it said the file might not be a PDF, or returned nothing.
+- `product` finds prices written like "£12.99", and offers grouped inside another offer.
+- A typo made in `sites.json` while Scout runs now means no site is always allowed, with a line in the log. Before, reads failed with an unexplained error. Scout never overwrites the file it couldn't read.
 - A redirect through another site and back to the first one no longer needs a second Approval. Shopify shops do this. The site in the middle still needs one.
 - `read` lists links from the main part of a page first, so a shop's menus can't crowd out its products.
 - `read`, `product` and `open` say when a page tried to go somewhere that needs an Approval. Before, only the other verbs did, and a page that only redirects looked empty.
@@ -41,6 +43,7 @@ All notable changes to Scout are listed here. The format follows [Keep a Changel
 - The hop guard, the extension that stops redirects to another host, comes back however often it crashes. Before, Firefox gave up after about six crashes, which running out of memory can cause, and redirects then went through without an Approval.
 - Sessions, with their cookies and Seen URLs, are dropped after an hour without a call.
 - `click` also refuses buttons such as "Complete payment", "Make a reservation" and "PAYNOW".
+- `type` also refuses fields named like "sortcode", "creditcard", "accountnumber" and "Memorable word".
 - The egress proxy: all browser traffic goes through it. It looks each host up once, refuses any address that isn't on the public internet, connects to the address it checked, and logs it. WebRTC and HTTP/3 are off.
 - `read` refuses a page if the site redirected to another site's page or to a private address, unless it's that site's homepage.
 - Camoufox's telemetry is turned off. It's on by default, and its reports wouldn't go through Scout's egress proxy.
