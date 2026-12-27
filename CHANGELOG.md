@@ -6,7 +6,7 @@ All notable changes to Scout are listed here. The format follows [Keep a Changel
 
 ### Added
 
-- `press`, which clicks what `click` refuses, such as "Add to basket" or "Continue to delivery", after an Approval that shows its words. It lets one form through, to the same site only, and refuses to pay or order whatever the Owner answers.
+- `press`, which clicks what `click` refuses, such as "Add to basket" or "Continue to delivery", after an Approval that shows its words. One form can leave the approved page, to the same site only. It refuses anything labelled pay or order, whatever the Owner answers.
 - `fill`, which types into several fields with one Approval.
 - A details provider: the Agent types a placeholder such as `{{home.postcode}}`, and the value goes to the page without the Agent seeing it. See `docs/details-spec.md`.
 - A ninth injection page, a hostile checkout form.

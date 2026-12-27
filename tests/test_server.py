@@ -25,6 +25,9 @@ class FakeBrowser:
             raise ReadError("Not read: it stayed blank.")
         return f"page for {agent}"
 
+    def hide(self, agent, message):
+        return message.replace("blank", "{{hidden}}")
+
 
 @asynccontextmanager
 async def running(tmp_path, cert):
@@ -75,7 +78,7 @@ def test_read_over_https_as_two_agents(tmp_path, cert):
             bob = await call(address, cert, "b" * 32, "https://argos.co.uk/")
             assert not ada.is_error and ada.content[0].text == "page for ada"
             broken = await call(address, cert, "a" * 32, "https://broken.com/")
-            assert broken.is_error and "stayed blank" in broken.content[0].text
+            assert broken.is_error and "stayed {{hidden}}" in broken.content[0].text
             assert not bob.is_error and bob.content[0].text == "page for bob"
             assert [agent for agent, _ in browser.reads] == ["ada", "bob", "ada"]
 

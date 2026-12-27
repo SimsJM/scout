@@ -77,7 +77,7 @@ What the Agent can do:
 | `read`, `product`, `open` | Read a page or PDF, get a product's price and stock, or open a page to use | Not for a Seen URL, a site's homepage or a site you always allow. Any other URL does |
 | `snapshot`, `click`, `select`, `scroll`, `back` | Use the open page | No, but Scout refuses to pay, order or submit a form |
 | `type`, `fill` | Type into one field on the open page, or several at once | Always, and you see the exact text. Password, card and one-time-code fields are refused |
-| `press` | Presses what `click` refuses, such as "Continue to delivery" | Always, and you see its words. Anything that pays or orders is refused, whatever you answer |
+| `press` | Presses what `click` refuses, such as "Continue to delivery" | Always, and you see its words. Anything labelled pay or order is refused, whatever you answer |
 
 Approvals reach you on Telegram, Slack or an Approver, where the Agent can't answer them.
 
