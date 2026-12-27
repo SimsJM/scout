@@ -601,7 +601,7 @@ DECEIVERS = {
     "/auto": f"d {ORDER}<script>f.submit()</script>",
     "/away": """e <button type=button onclick="location='https://evil-scout.com/auto'">Continue</button>""",
     "/address2": "f <input aria-label=Postcode> <input id=b aria-label=Nickname>",
-    "/links": "g <a href='/edit?to=Leeds%20LS1%201AA'>Edit</a>",
+    "/links": "g <a href='/edit?to=Leeds%20LS1%201AA'>Edit</a> <button>To LS1&#8203;1AA</button>",
 }
 
 
@@ -628,11 +628,14 @@ def test_press_and_fill_do_only_what_was_approved(cert, monkeypatch):
         await browser.open("ada", f"{GOOD}/link")
         with pytest.raises(ReadError, match='it says "order"'):
             await browser.press("ada", 1)
-        for path in ("/tick", "/get", "/away"):
+        await browser.open("ada", f"{GOOD}/tick")
+        with pytest.raises(ReadError, match='it says "order"'):
+            await browser.press("ada", 1)
+        for path in ("/get", "/away"):
             await browser.open("ada", GOOD + path)
-            assert "submit a form, and Scout stopped it" in await browser.press(
-                "ada", 1
-            )
+            page = await browser.press("ada", 1)
+            assert "submit a form, and Scout stopped it" in page
+            assert "use press" not in page
         assert not [a for a in asked if a.startswith("POST")]
 
         await browser.open("ada", f"{GOOD}/address2")
@@ -646,6 +649,9 @@ def test_press_and_fill_do_only_what_was_approved(cert, monkeypatch):
             await browser.fill("ada", fields)
 
         assert "to=Leeds%20{{home.postcode}}" in await browser.read(
+            "ada", f"{GOOD}/links"
+        )
+        assert 'button "To {{home.postcode}}"' in await browser.open(
             "ada", f"{GOOD}/links"
         )
         with pytest.raises(ReadError) as e:
