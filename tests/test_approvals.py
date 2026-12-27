@@ -6,14 +6,17 @@ import threading
 
 import pytest
 
+import scout.approvals
 from scout.approvals import (
     ALWAYS,
+    MAX_WAITING,
     NO,
     ONCE,
     Approvals,
     Approver,
     Ask,
     Buttons,
+    NotApproved,
     Sites,
     Slack,
     Telegram,
@@ -103,9 +106,11 @@ def chat(request):
 
 def ask(channel, question=OPEN, seconds=0.2, sites=None):
     async def go():
-        yes = await Approvals(sites or Sites("/nope"), {"ada": channel}, seconds).ask(
-            question
-        )
+        approvals = Approvals(sites or Sites("/nope"), {"ada": channel}, seconds)
+        try:
+            yes = await approvals.ask(question)
+        except NotApproved:
+            yes = False
         await asyncio.sleep(0.02)  # let it update the message
         return yes
 
@@ -228,13 +233,87 @@ def test_an_agent_cannot_flood_the_owner(chat):
     async def go():
         telegram = chat()
         approvals = Approvals(Sites("/nope"), {"ada": telegram}, 0.1)
-        assert (
-            await asyncio.gather(*(approvals.ask(OPEN) for _ in range(20)))
-            == [False] * 20
-        )
-        assert len(telegram.said("sendMessage")) == 1
+        asks = (approvals.ask(OPEN) for _ in range(20))
+        got = await asyncio.gather(*asks, return_exceptions=True)
+        assert all(isinstance(answer, NotApproved) for answer in got)
+        assert len(telegram.said("sendMessage")) == MAX_WAITING
 
     asyncio.run(go())
+
+
+class Records:
+    """An Owner who takes a moment, and is only ever asked one thing at a time."""
+
+    def __init__(self, answer=ONCE, seconds=0.01):
+        self.answer, self.seconds, self.asked, self.busy = answer, seconds, [], False
+
+    async def ask(self, ask, seconds):
+        assert not self.busy
+        self.busy = True
+        self.asked.append(ask.url)
+        await asyncio.sleep(self.seconds)
+        self.busy = False
+        return self.answer
+
+
+def test_two_requests_at_once_are_asked_in_turn():
+    async def go():
+        owner = Records()
+        approvals = Approvals(Sites("/nope"), {"ada": owner}, 1)
+        urls = ["https://a.com/x", "https://b.com/y"]
+        asks = (approvals.ask(Ask("ada", "open", url)) for url in urls)
+        assert await asyncio.gather(*asks) == [True, True]
+        assert owner.asked == urls
+
+    asyncio.run(go())
+
+
+def test_always_answers_the_next_request_for_that_site_too(tmp_path):
+    async def go():
+        owner = Records(ALWAYS)
+        approvals = Approvals(Sites(tmp_path / "s.json"), {"ada": owner}, 1)
+        assert await asyncio.gather(approvals.ask(OPEN), approvals.ask(OPEN)) == [
+            True,
+            True,
+        ]
+        assert len(owner.asked) == 1
+
+    asyncio.run(go())
+
+
+def test_a_request_whose_turn_never_comes_is_not_asked(monkeypatch):
+    monkeypatch.setattr(scout.approvals, "MAX_TURN", 0.02)
+
+    async def go():
+        owner = Records(seconds=0.1)
+        approvals = Approvals(Sites("/nope"), {"ada": owner}, 1)
+        got = await asyncio.gather(
+            approvals.ask(OPEN), approvals.ask(OPEN), return_exceptions=True
+        )
+        assert got[0] is True
+        assert "still answering" in str(got[1])
+        assert len(owner.asked) == 1
+        assert await approvals.ask(OPEN)  # and the turn is free again
+
+    asyncio.run(go())
+
+
+def test_the_agent_is_told_whether_the_owner_said_no():
+    class Broken:
+        async def ask(self, ask, seconds):
+            raise OSError("bot123:secret-token")
+
+    def why(channel):
+        approvals = Approvals(Sites("/nope"), {"ada": channel}, 0.02)
+        with pytest.raises(NotApproved) as e:
+            asyncio.run(approvals.ask(OPEN))
+        return str(e.value)
+
+    assert "didn't answer in time" in why(Records(seconds=1))
+    assert "couldn't ask" in why(Broken())
+    assert "secret-token" not in why(Broken())
+    assert "no way to ask" in why(None)
+    assert not ask(Records(NO))
 
 
 def test_no_channel_or_a_broken_one_is_a_no(caplog):

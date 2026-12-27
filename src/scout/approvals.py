@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import secrets
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -19,7 +20,17 @@ log = logging.getLogger("scout.approvals")
 
 ONCE, ALWAYS, NO = "once", "always", "no"
 MAX_REASON = 300
+MAX_WAITING = 3  # requests from one Agent, so it can't flood the Owner
+MAX_TURN = 45  # seconds a request waits while the Owner answers another
+STOP = (
+    "Stop there: don't ask again, or look for a copy somewhere else. "
+    "Tell the Owner what you couldn't do."
+)
 MAX_MESSAGE = 4_000  # Telegram's limit is 4,096
+
+
+class NotApproved(Exception):
+    """Nobody said yes, and the Owner didn't say no either. The message is safe to show the Agent."""
 
 
 @dataclass(frozen=True)
@@ -83,30 +94,59 @@ class Sites:
         os.replace(new, self.path)
 
 
+BUSY = "the Owner is still answering your other requests. Wait for those, then try this again."
+
+
 class Approvals:
     def __init__(self, sites: Sites, channels: dict, seconds: int):
         self.sites, self.channels, self.seconds = sites, channels, seconds
-        self._waiting = set()
+        self._waiting = Counter()
+        self._turns = defaultdict(asyncio.Lock)
 
     async def ask(self, ask: Ask) -> bool:
-        """True only if the Owner says yes in time."""
+        """True if the Owner says yes, False if they say no. NotApproved if there's no answer."""
         channel = self.channels.get(ask.agent)
         if channel is None:
-            return self._log(ask, "no channel")
-        if (
-            ask.agent in self._waiting
-        ):  # one at a time, so an Agent can't flood the Owner
-            return self._log(ask, "already waiting")
-        self._waiting.add(ask.agent)
+            self._log(ask, "no channel")
+            raise NotApproved(
+                "it needs the Owner's Approval, and Scout has no way to ask for one. Tell the Owner."
+            )
+        if self._waiting[ask.agent] >= MAX_WAITING:
+            self._log(ask, "too many waiting")
+            raise NotApproved(BUSY)
+        turn = self._turns[ask.agent]  # one at a time
+        self._waiting[ask.agent] += 1
+        try:
+            try:
+                async with asyncio.timeout(MAX_TURN):
+                    await turn.acquire()
+            except TimeoutError as e:
+                self._log(ask, "waited too long for its turn")
+                raise NotApproved(BUSY) from e
+            try:
+                # The Owner may have just allowed the whole site, for the request before.
+                if ask.action == "open" and self.sites.allows(ask.agent, ask.url):
+                    return self._log(ask, ALWAYS, True)
+                return await self._answer(ask, channel)
+            finally:
+                turn.release()
+        finally:
+            self._waiting[ask.agent] -= 1
+
+    async def _answer(self, ask: Ask, channel) -> bool:
         try:
             async with asyncio.timeout(self.seconds):
                 answer = await channel.ask(ask, self.seconds)
-        except TimeoutError:
-            return self._log(ask, "no answer")
+        except TimeoutError as e:
+            self._log(ask, "no answer")
+            raise NotApproved(
+                f"the Owner didn't answer in time, which counts as no. {STOP}"
+            ) from e
         except Exception as e:  # noqa: BLE001 - a channel that fails is a no
-            return self._log(ask, f"channel failed: {type(e).__name__}")
-        finally:
-            self._waiting.discard(ask.agent)
+            self._log(ask, f"channel failed: {type(e).__name__}")
+            raise NotApproved(
+                "it needs the Owner's Approval, and Scout couldn't ask for it. Tell the Owner."
+            ) from None
         if answer not in ask.answers or answer == NO:
             return self._log(ask, "denied")
         if answer == ALWAYS:

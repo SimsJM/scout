@@ -162,7 +162,7 @@ Scout speaks MCP over HTTPS at `https://<machine>:8443/mcp`. Your Agent's app mu
 
 - send the header `Authorization: Bearer <token>`
 - trust `cert.pem`, which is self-signed. Copy it to the Agent's machine, but never copy `key.pem`
-- wait at least a minute longer than `approval_seconds` for an answer, because `read`, `product`, `open` and `type` can wait for your Approval.
+- wait at least two minutes longer than `approval_seconds` for an answer, because `read`, `product`, `open` and `type` can wait for your Approval.
 
 Apps tried so far:
 
