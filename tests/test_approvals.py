@@ -501,3 +501,12 @@ def test_an_approver_is_never_sent_a_url_too_long_to_show(monkeypatch):
         asyncio.run(
             approver.ask(Ask("ada", "open", "https://a.com/" + "a" * 5_000), 10)
         )
+
+
+def test_pressing_shows_the_words_and_can_never_be_always_allowed(chat):
+    telegram = chat("Press once")
+    assert ask(telegram, Ask("ada", "press", URL, "to go on", "Continue\u202e"))
+    [text] = telegram.said("sendMessage")
+    assert r'Its words: "Continue\u202e"' in text
+    assert URL in text
+    assert telegram.labels == ["Press once", "Deny"]

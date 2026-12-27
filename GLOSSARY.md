@@ -30,6 +30,14 @@ _Avoid_: notifier, approval UI
 An outside service that asks the Owner for Scout and returns yes or no. Scout sends it only structured facts (which Agent, which URL, why); the Approver writes the words the Owner sees.
 _Avoid_: approval agent, gatekeeper
 
+**Details provider**:
+An outside service that keeps the Owner's details, such as an address, and gives Scout a value to type in place of a placeholder.
+_Avoid_: vault, password manager, autofill
+
+**Placeholder**:
+What the Agent writes in place of a value it must not see, such as `{{home.postcode}}`.
+_Avoid_: token, variable, template
+
 **Fence**:
 Firewall rules on Scout's machine, put up by `scripts/fence.sh`, that let it reach the internet but not the Owner's network.
 _Avoid_: firewall (on its own), sandbox

@@ -1,6 +1,12 @@
 import pytest
 
-from scout.verbs import to_text, why_not_click, why_not_select, why_not_type
+from scout.verbs import (
+    to_text,
+    why_not_click,
+    why_not_press,
+    why_not_select,
+    why_not_type,
+)
 
 PLAIN = {
     "tag": "BUTTON",
@@ -121,3 +127,31 @@ def test_more_sensitive_fields(words):
 @pytest.mark.parametrize("words", ["Cardigan size", "Discard draft", "Expert level"])
 def test_words_that_only_look_sensitive(words):
     assert not why_not_type(PLAIN | {"type": "text", "words": words})
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        *("Pay now", "Place order", "Buy it now", "Complete payment", "Subscribe"),
+        *("Confirm booking", "placeOrder", "Submit payment", "", "   ", "a" * 301),
+    ],
+)
+def test_press_refuses_these_whatever_the_owner_says(words):
+    assert why_not_press(PLAIN | {"words": words, "submits": True})
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        *("Add to basket", "Go to checkout", "Continue to delivery", "Submit"),
+        *("Continue to payment", "Confirm address", "Save and continue"),
+    ],
+)
+def test_press_asks_the_owner_about_these(words):
+    assert not why_not_press(PLAIN | {"words": words, "submits": True})
+
+
+def test_press_asks_about_a_delivery_choice_that_mentions_ordering():
+    words = {"words": "Next day, order by 8pm"}
+    assert not why_not_press(PLAIN | words | {"type": "radio"})
+    assert why_not_press(PLAIN | words)

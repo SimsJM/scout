@@ -25,11 +25,11 @@ Scout sends one HTTPS `POST` to the `url` in `[approver]`, with `Authorization: 
 | Field | Meaning |
 |---|---|
 | `id` | Made up for this request. Send it back in the answer |
-| `action` | `open` a URL, or `type` text into a page |
-| `url` | The full URL, as the browser will ask for it. For `type`, the page being typed into |
+| `action` | `open` a URL, `type` text into a page, or `press` something that may submit or confirm. Say no to an action you don't know |
+| `url` | The full URL, as the browser will ask for it. For `type` and `press`, the page it's on |
 | `host`, `site` | The host in punycode, and the domain that `always` would allow |
 | `reason` | **The Agent's own words.** At most 300 characters, on one line |
-| `text` | For `type`: the exact text |
+| `text` | For `type`: the exact text, or `label: text` for each field if there are several. It can hold placeholders such as `{{home.postcode}}`. For `press`: the words on the button, which **the page chose** |
 | `answers` | The answers Scout will accept |
 | `seconds` | How long Scout waits |
 

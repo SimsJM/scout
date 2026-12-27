@@ -739,3 +739,22 @@ def test_the_owner_is_never_asked_more_than_the_limit():
             Browser(Camoufox(Endless()), owner).read("ada", "https://a0.com/x0")
         )
     assert len(owner.asked) == scout.browser.MAX_ASKS
+
+
+@pytest.mark.parametrize(
+    ("fields", "why"),
+    [
+        ([], "1 to 12 fields"),
+        ([{"ref": n, "text": "a"} for n in range(13)], "1 to 12 fields"),
+        ([{"ref": 1, "text": "a"}, {"ref": 1, "text": "b"}], "each of them once"),
+        ([{"ref": 1, "text": "a"}, {"ref": 2, "text": "a\nb"}], "no new lines"),
+        ([{"ref": 1, "text": "Flat 2, {{home.line1}}"}], "not both"),
+        ([{"ref": 1, "text": "{{HOME}}"}], "not both"),
+        ([{"ref": 1, "text": "{{home.line1}}"}], "no details provider"),
+    ],
+)
+def test_forms_that_are_never_filled(fields, why):
+    owner = Owner()
+    with pytest.raises(ReadError, match=why):
+        asyncio.run(Browser(Camoufox(Page()), owner).fill("ada", fields))
+    assert owner.asked == []

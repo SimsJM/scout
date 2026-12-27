@@ -11,6 +11,7 @@ from scout.approvals import one_line
 MAX_ELEMENTS = 200
 MAX_WORDS = 5_000  # one less than _DESCRIBE cuts at
 MAX_TEXT = 5_000  # read gives the full text
+MAX_PRESSED = 300  # characters on a button, all shown to the Owner
 
 # Scout keeps the elements themselves, not marks on the page, so a page can't swap the numbers.
 _FIND = """([maxElements, maxText, maxUrl]) => {
@@ -83,6 +84,13 @@ _FINAL = re.compile(
     r"|(complete|make|finish|finali[sz]e|place|take)( \w+){0,2} (payment|booking|reservation))\b",
     re.IGNORECASE,
 )
+# What press refuses even if the Owner says yes: paying is for the Owner.
+_PAYS = re.compile(
+    r"\b(pay|paypal|buy|orders?|purchase|subscribe|donate|bid|transfer|delete|authori[sz]e"
+    r"|(pay|buy)now|(complete|make|finish|finali[sz]e|place|take|submit|confirm)( \w+){0,2} "
+    r"(payment|booking|reservation|checkout))\b",
+    re.IGNORECASE,
+)
 _SENSITIVE = re.compile(
     r"\b(pass ?(word|code|phrase|wd)?|pwd|card(number|code|no)?|cc(num|number)?|cvv\d?|cvc\d?|csc"
     r"|security (code|answer)|iban|sort code|account (number|no)|otp|one time|verification|2fa|mfa"
@@ -122,6 +130,21 @@ def why_not_click(about: dict) -> str:
         return "it has too much text to check"
     if not about["link"] and (word := _FINAL.search(_words(about["words"]))):
         return f'it says "{word[0]}", so it may be a final action'
+    if about["type"] == "file":
+        return "it uploads a file"
+    return ""
+
+
+def why_not_press(about: dict) -> str:
+    """Why Scout won't press this even with an Approval, or nothing if it will ask."""
+    if not about["words"].strip():
+        return "it has no words, so the Owner couldn't tell what it does"
+    if len(about["words"]) > MAX_PRESSED:
+        return "it has too much text to show the Owner"
+    # "Next day, order by 8pm" is a choice, not an order.
+    choice = about["type"] in ("radio", "checkbox")
+    if not choice and (word := _PAYS.search(_words(about["words"]))):
+        return f'it says "{word[0]}", so it may pay or order'
     if about["type"] == "file":
         return "it uploads a file"
     return ""

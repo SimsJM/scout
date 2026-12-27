@@ -36,14 +36,14 @@ class NotApproved(Exception):
 @dataclass(frozen=True)
 class Ask:
     agent: str
-    action: str  # "open" or "type"
+    action: str  # "open", "type" or "press"
     url: str  # as the browser writes it, so the host is in punycode
     reason: str = ""  # the Agent's own words
-    text: str = ""  # what it wants to type
+    text: str = ""  # what it wants to type, or the words on what it wants to press
 
     @property
     def answers(self) -> list[str]:
-        """What the Owner can choose. A site can be always allowed for opening, never for typing."""
+        """What the Owner can choose. A site can be always allowed for opening, and nothing else."""
         return (
             [ONCE, ALWAYS, NO]
             if self.action == "open" and site_of(self.url)
@@ -183,6 +183,11 @@ def message(ask: Ask, seconds: int) -> str:
             parts.append(
                 f"Always allowing {site_of(ask.url)} means it may be sent anything {ask.agent} knows."
             )
+    elif ask.action == "press":
+        parts = [
+            f"{ask.agent} wants to press something that may submit or confirm. Scout can't undo it."
+        ]
+        parts += [f"Page: {ask.url}", f"Its words: {_visible(ask.text)}"]
     else:
         parts = [f"{ask.agent} wants to type on a page. The site can read it at once."]
         parts += [f"Site: {host}", f"Text: {_visible(ask.text)}"]
@@ -197,7 +202,7 @@ def message(ask: Ask, seconds: int) -> str:
 
 def label(ask: Ask, answer: str) -> str:
     """What a button says: the verb is what the Agent gets to do."""
-    once = "Open once" if ask.action == "open" else "Type once"
+    once = {"open": "Open once", "type": "Type once", "press": "Press once"}[ask.action]
     return {ONCE: once, ALWAYS: "Always allow this site", NO: "Deny"}[answer]
 
 

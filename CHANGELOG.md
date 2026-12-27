@@ -6,6 +6,10 @@ All notable changes to Scout are listed here. The format follows [Keep a Changel
 
 ### Added
 
+- `press`, which clicks what `click` refuses, such as "Add to basket" or "Continue to delivery", after an Approval that shows its words. It lets one form through, to the same site only, and refuses to pay or order whatever the Owner answers.
+- `fill`, which types into several fields with one Approval.
+- A details provider: the Agent types a placeholder such as `{{home.postcode}}`, and the value goes to the page without the Agent seeing it. See `docs/details-spec.md`.
+- A ninth injection page, a hostile checkout form.
 - Approvals on Slack, through Socket Mode, so no port opens. Tried with a real Slack workspace.
 - A Docker image with its base images pinned by digest, `compose.yaml`, and `scripts/fence.sh`, a firewall for the machine it runs on.
 - Install steps, a security policy and a threat model.
