@@ -1,7 +1,6 @@
 """The browser: one Camoufox, with a separate session (cookies and storage) for each Agent."""
 
 import asyncio
-import json
 import logging
 import secrets
 import tempfile
@@ -152,7 +151,7 @@ class Session:
     downloads: dict = field(
         default_factory=dict
     )  # page -> a future, if we expect a file from it
-    pressing: bool = False  # the Owner approved a press, so one form may go
+    pressing: str = ""  # the page where the Owner approved a press, so one form may go
     hidden: dict = field(default_factory=dict)  # values the Agent mustn't see
 
     def may_open(self, url: str, here: str = "") -> bool:
@@ -210,7 +209,7 @@ class Browser:
         self._details = details
         self._connect = connect  # for a browser in a process of its own
         self._checkout, self._paying = checkout, None
-        self._in_doubt = {}  # shop's host -> when a checkout there ended with no clear answer
+        self._in_doubt = {}  # shop's site -> when a checkout there ended with no clear answer
         self._sessions = {}
         self._lock = asyncio.Lock()
         self._pages = asyncio.Semaphore(MAX_PAGES)
@@ -274,11 +273,12 @@ class Browser:
         """A page's text and links, or a PDF's text."""
         session, found = await self._visit(agent, url, reason, _extract)
         session.seen.update(href for _, href in found["links"])
-        return hide(to_markdown(found) + found.get("note", ""), session.hidden)
+        found = hide(found, session.hidden)
+        return to_markdown(found) + found.get("note", "")
 
     async def product(self, agent: str, url: str, reason: str = "") -> dict:
         session, found = await self._visit(agent, url, reason, _extract_product)
-        return json.loads(hide(json.dumps(found, ensure_ascii=False), session.hidden))
+        return hide(found, session.hidden)
 
     async def _visit(self, agent: str, url: str, reason: str, extract):
         """Open a URL, asking the Owner if need be, and return the session and what `extract` finds."""
@@ -347,9 +347,15 @@ class Browser:
             with suppress(PlaywrightError):  # it goes by itself when the page moves on
                 await before["handle"].dispose()
 
+    def hide(self, agent: str, message: str) -> str:
+        """An error for the Agent, without the values it mustn't see: a host or a file name can hold one."""
+        session = self._sessions.get(agent)
+        return hide(message, session.hidden) if session else message
+
     async def open(self, agent: str, url: str, reason: str = "") -> str:
         session, found = await self._visit(agent, url, reason, verbs.find)
-        return hide(verbs.to_text(found) + found.get("note", ""), session.hidden)
+        found = hide(found, session.hidden)  # before to_text cuts long names short
+        return verbs.to_text(found) + found.get("note", "")
 
     async def snapshot(self, agent: str) -> str:
         return await self._act(agent, None)
@@ -404,13 +410,13 @@ class Browser:
             (handle,) = await self._same(
                 session, tab, url, [ref], [before], "Not pressed"
             )
-            session.pressing = True
+            session.pressing = "" if verbs.is_choice(before) else url
             await handle.click(timeout=5_000)
 
         try:
             return await self._act(agent, act)
         finally:
-            session.pressing = False
+            session.pressing = ""
 
     async def type(self, agent: str, ref: int, text: str, reason: str = "") -> str:
         return await self.fill(agent, [{"ref": ref, "text": text}], reason)
@@ -435,12 +441,19 @@ class Browser:
         if wanted and not self._details:
             raise ReadError("Not typed: Scout has no details provider to fill that in.")
         session, tab, url, before = await self._look(agent, refs)
+        if wanted and not url.startswith("https://"):
+            raise ReadError("Not typed: the page isn't secure (https).")
         for about in before:
             if why := verbs.why_not_type(about):
                 raise ReadError(f"Not typed: {why}. Scout leaves that to the Owner.")
         shown = texts[0]
         if len(texts) > 1:
             names = [session.found["shown"][ref - 1]["text"] for ref in refs]
+            for name, about in zip(names, before, strict=True):
+                if " ".join(name.split()) not in " ".join(about["words"].split()):
+                    raise ReadError(
+                        "Not typed: a field's name changed. Take a snapshot to see the page."
+                    )
             shown = "; ".join(
                 f"{one_line(name, 40) or 'a field'}: {text}"
                 for name, text in zip(names, texts, strict=True)
@@ -474,13 +487,19 @@ class Browser:
 
     async def checkout(self, agent: str, card: str) -> str:
         """Hand the open payment page to the service that pays, and leave the browser to it."""
+        if sum(c.isdigit() for c in card) > 11:
+            raise ReadError(
+                "Not started: give the name of a card, never its number. Tell the Owner that a card "
+                "number was written here."
+            )
         with _explained():
             session = await self.session(agent)
             async with session.acting, asyncio.timeout(MAX_LOAD):
                 if not session.tab:
                     raise ReadError("Open the shop's payment page first.")
                 url = session.tab.page.url
-                shop = urlsplit(url).hostname
+                # The site, so that www. or pay. isn't another shop.
+                shop = site_of(url) or urlsplit(url).hostname
                 if not url.startswith("https://"):
                     raise ReadError("Not paid: the page isn't secure (https).")
                 if time.monotonic() - self._in_doubt.get(shop, -HOLD) < HOLD:
@@ -588,15 +607,15 @@ class Browser:
                     raise
                 session.used = time.monotonic()
                 await self._keep(session, tab, found)
-                text = verbs.to_text(found)
+                text = verbs.to_text(hide(found, session.hidden))
                 if before.stopped_form:
                     text += (
                         "\n\nThat tried to submit a form, and Scout stopped it. "
                         "To ask the Owner for it, use press."
                     )
                 if tab.stopped:
-                    text += _led_to(tab.stopped)
-                return hide(text, session.hidden)
+                    text += hide(_led_to(tab.stopped), session.hidden)
+                return text
 
     async def search(self, agent: str, query: str) -> str:
         results = await self._search(agent, query)
@@ -663,16 +682,20 @@ async def _gate(route, session: Session, agent: str) -> None:
             tab = session.tab if session.tab and session.tab.page == page else None
         except PlaywrightError:  # a new tab or window, which has no frame yet
             top, here, tab, page = True, "", session.tab, None
-        if top and request.method != "GET" and (tab or session.acting.locked()):
-            # Any button can submit a form by script, so no label shows which ones do.
-            if session.pressing and same_site(here, request.url):
-                session.pressing = False  # the one form the Owner approved
-            else:
-                log.warning("stopped a form agent=%s url=%s", agent, request.url)
-                if tab:
-                    tab.stopped_form = True
-                await route.abort("blockedbyclient")
-                return
+        approved = ""
+        if top and tab:  # the first page load uses the Approval up, form or not
+            approved, session.pressing = session.pressing, ""
+        # A page that's only being read may send itself a form, as some bot checks do. Any button can
+        # submit one by script, so no label shows which ones do.
+        stays = same_site(here, request.url)
+        if tab or session.acting.locked():
+            stays = stays and same_site(approved, here)
+        if top and request.method != "GET" and not stays:
+            log.warning("stopped a form agent=%s url=%s", agent, request.url)
+            if tab:
+                tab.stopped_form = True
+            await route.abort("blockedbyclient")
+            return
         if top and not session.may_open(request.url, here):
             log.warning("needs approval agent=%s url=%s", agent, request.url)
             if tab := tab or session.tabs.get(page):

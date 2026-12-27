@@ -107,7 +107,7 @@ async def at_the_till(service, url=URL):
 
     browser = Browser(None, Owner(), connect=connect, checkout=service)
 
-    async def arrive():
+    async def arrive(url=url):
         session = await browser.session("ada")
         session.context.storage_state = state
         session.tab = type("Tab", (), {"page": Page(lands_on=url)})()
@@ -143,9 +143,10 @@ def test_a_checkout_in_doubt_cannot_be_tried_again():
         service = Service(Outcome(UNKNOWN, "no confirmation"), Outcome(PAID))
         browser, arrive = await at_the_till(service)
         assert "Don't try again" in await browser.checkout("ada", "shopping")
-        await arrive()
-        with pytest.raises(ReadError, match="may have gone through"):
-            await browser.checkout("ada", "shopping")
+        for url in (URL, "https://pay.argos.co.uk/"):
+            await arrive(url)
+            with pytest.raises(ReadError, match="may have gone through"):
+                await browser.checkout("ada", "shopping")
         assert len(service.paid) == 1
 
     asyncio.run(go())
@@ -179,6 +180,17 @@ def test_a_page_without_https_is_never_paid():
         browser, _ = await at_the_till(service, "http://argos.co.uk/pay")
         with pytest.raises(ReadError, match="isn't secure"):
             await browser.checkout("ada", "shopping")
+        assert service.paid == []
+
+    asyncio.run(go())
+
+
+def test_a_card_number_goes_nowhere():
+    async def go():
+        service = Service()
+        browser, _ = await at_the_till(service)
+        with pytest.raises(ReadError, match="never its number"):
+            await browser.checkout("ada", "4242 4242 4242 4242")
         assert service.paid == []
 
     asyncio.run(go())

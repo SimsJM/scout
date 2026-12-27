@@ -760,10 +760,10 @@ def test_forms_that_are_never_filled(fields, why):
 
 def test_an_approved_press_lets_one_form_through_to_the_same_site():
     class Route:
-        def __init__(self, url):
+        def __init__(self, page, url, method, here):
             self.done = None
-            frame = type("Frame", (), {"parent_frame": None, "url": URL, "page": None})
-            self.request = type("Request", (), {"method": "POST", "frame": frame})()
+            frame = type("Frame", (), {"parent_frame": None, "url": here, "page": page})
+            self.request = type("Request", (), {"method": method, "frame": frame})()
             self.request.url = url
             self.request.is_navigation_request = lambda: True
 
@@ -774,19 +774,45 @@ def test_an_approved_press_lets_one_form_through_to_the_same_site():
             self.done = "went"
 
     async def go():
-        camoufox = Camoufox()
+        camoufox, page = Camoufox(), object()
         session = await Browser(camoufox, Owner()).session("ada")
+        session.tab = type("Tab", (), {"page": page})()
+        session.seen.add("https://evil.com/")
 
-        async def sent(url):
-            route = Route(url)
-            async with session.acting:
-                await camoufox.gate(route)
+        async def sent(url, method="POST", here=URL, page=page):
+            route = Route(page, url, method, here)
+            await camoufox.gate(route)
             return route.done
 
         assert await sent(URL + "add") == "stopped"
-        session.pressing = True
-        assert await sent("https://evil.com/") == "stopped"
+        session.pressing = URL
         assert await sent(URL + "add") == "went"
         assert await sent(URL + "add") == "stopped"  # one Approval, one form
+        session.pressing = URL
+        assert await sent("https://evil.com/") == "stopped"
+        session.pressing = URL
+        assert await sent(URL + "next", "GET") == "went"
+        assert await sent(URL + "add") == "stopped"  # not a form of the next page
+        session.pressing = URL
+        there = "https://evil.com/"
+        assert await sent(there + "take", here=there) == "stopped"
+        # A page that's only being read: a form to itself, but to nobody else.
+        session.pressing = ""
+        assert await sent(URL + "check", page=object()) == "went"
+        assert await sent(URL + "add", here=there, page=object()) == "stopped"
+
+    asyncio.run(go())
+
+
+def test_nothing_is_filled_in_on_a_page_without_https():
+    async def go():
+        browser = Browser(Camoufox(), Owner(), details=object())
+
+        async def look(agent, refs):
+            return None, None, "http://argos.co.uk/", [{"type": "text", "words": ""}]
+
+        browser._look = look
+        with pytest.raises(ReadError, match="isn't secure"):
+            await browser.fill("ada", [{"ref": 1, "text": "{{home.postcode}}"}])
 
     asyncio.run(go())

@@ -45,5 +45,8 @@ The same test in Scout's image, on a Linux server with an Intel or AMD processor
 |---|---|---|
 | 2026-12-22 | 25/29 | Amazon, Argos, eBay, Next |
 | 2026-12-23 | 24/29 | The same four. Boots opened, but its products never loaded |
+| 2026-12-27, with `libegl1` in the image | 25/29 | Argos, eBay. Amazon stayed blank, and Boots was still loading |
 
-Both times the script marked Etsy `BLOCKED`, but it showed the real page. The 2026-12-23 run used three browsers at once and ran short of memory, after the four refusals. The cause of the refusals isn't known yet: [#39](https://github.com/SimsJM/scout/issues/39).
+Scout waits longer for a page than this test does. On 2026-12-27 its own code loaded Boots with prices, so Scout reached 26 of 29. Amazon gave it an error page.
+
+Each time the script marked Etsy `BLOCKED`, but it showed the real page. The 2026-12-23 run used three browsers at once and ran short of memory, after the four refusals. Without `libegl1` the browser had no WebGL. Why Argos and eBay refuse the server but open from a Mac on another connection isn't known: [#39](https://github.com/SimsJM/scout/issues/39).

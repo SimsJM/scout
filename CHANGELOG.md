@@ -10,7 +10,7 @@ All notable changes to Scout are listed here. The format follows [Keep a Changel
 - `python -m scout browser`, the browser in a process and container of its own, with the `checkout` profile in `compose.yaml`. It starts afresh after each checkout.
 - `scripts/fence.sh` takes `TILL`, the one machine that may take the browser over.
 - Decision record 0005.
-- `press`, which clicks what `click` refuses, such as "Add to basket" or "Continue to delivery", after an Approval that shows its words. It lets one form through, to the same site only, and refuses to pay or order whatever the Owner answers.
+- `press`, which clicks what `click` refuses, such as "Add to basket" or "Continue to delivery", after an Approval that shows its words. One form can leave the approved page, to the same site only. It refuses anything labelled pay or order, whatever the Owner answers.
 - `fill`, which types into several fields with one Approval.
 - A details provider: the Agent types a placeholder such as `{{home.postcode}}`, and the value goes to the page without the Agent seeing it. See `docs/details-spec.md`.
 - A ninth injection page, a hostile checkout form.
@@ -26,7 +26,7 @@ All notable changes to Scout are listed here. The format follows [Keep a Changel
 - Approvals, on Telegram or through an Approver: open once, always allow this site, or deny. No answer counts as no. `python -m scout sites` lists the always-allowed sites and `forget` removes one.
 - The walking skeleton: an MCP server over HTTPS, with a token and a separate browser session for each Agent. Its one tool, `read`, returns a page's text and visible links.
 - The homepage rule, `is_homepage(url)`, with a vendored Public Suffix List.
-- A block test, and a Docker image to run it in. Camoufox reached 28 of 29 UK sites from Docker on a Mac, and 24 from the server Scout runs on.
+- A block test, and a Docker image to run it in. Camoufox reached 28 of 29 UK sites from Docker on a Mac, and 25 from the server Scout runs on. Scout itself waits longer than the test, and reached 26.
 - `scripts/review.sh`, which asks two other AI models to review a pull request.
 - Decision records 0001 to 0004.
 
@@ -39,6 +39,8 @@ All notable changes to Scout are listed here. The format follows [Keep a Changel
 - Scout tells the Agent when the Owner didn't answer or couldn't be asked. Before, it always said the Owner hadn't approved. A second request made at the same time now waits its turn, up to 45 seconds, instead of being refused.
 - The README explains Scout's words and tools before the install steps, and uses the glossary's terms throughout. It also says why Scout exists, with a diagram of how a request travels.
 - `read` says when a PDF is over 20 MB, or has no text because it's a scan. Before, it said the file might not be a PDF, or returned nothing.
+- `product` finds prices written like "£12.99", and offers grouped inside another offer.
+- A typo made in `sites.json` while Scout runs now means no site is always allowed, with a line in the log. Before, reads failed with an unexplained error. Scout never overwrites the file it couldn't read.
 - A redirect through another site and back to the first one no longer needs a second Approval. Shopify shops do this. The site in the middle still needs one.
 - `read` lists links from the main part of a page first, so a shop's menus can't crowd out its products.
 - `read`, `product` and `open` say when a page tried to go somewhere that needs an Approval. Before, only the other verbs did, and a page that only redirects looked empty.
@@ -49,6 +51,7 @@ All notable changes to Scout are listed here. The format follows [Keep a Changel
 - The hop guard, the extension that stops redirects to another host, comes back however often it crashes. Before, Firefox gave up after about six crashes, which running out of memory can cause, and redirects then went through without an Approval.
 - Sessions, with their cookies and Seen URLs, are dropped after an hour without a call.
 - `click` also refuses buttons such as "Complete payment", "Make a reservation" and "PAYNOW".
+- `type` also refuses fields named like "sortcode", "creditcard", "accountnumber" and "Memorable word".
 - The egress proxy: all browser traffic goes through it. It looks each host up once, refuses any address that isn't on the public internet, connects to the address it checked, and logs it. WebRTC and HTTP/3 are off.
 - `read` refuses a page if the site redirected to another site's page or to a private address, unless it's that site's homepage.
 - Camoufox's telemetry is turned off. It's on by default, and its reports wouldn't go through Scout's egress proxy.

@@ -86,14 +86,15 @@ _FINAL = re.compile(
 )
 # What press refuses even if the Owner says yes: paying is for the Owner.
 _PAYS = re.compile(
-    r"\b(pay|paypal|buy|orders?|purchase|subscribe|donate|bid|transfer|delete|authori[sz]e"
-    r"|(pay|buy)now|(complete|make|finish|finali[sz]e|place|take|submit|confirm)( \w+){0,2} "
-    r"(payment|booking|reservation|checkout))\b",
+    r"\b(pay|paypal|buy|(re|place)?orders?|purchase|book|reserve|subscribe|donate|bid|transfer|delete"
+    r"|authori[sz]e|(pay|buy)now|(complete|make|finish|finali[sz]e|place|take|submit|confirm)( \w+){0,2} "
+    r"(payment|booking|reservation|checkout)|(send|process|proceed with)( \w+){0,2} payment"
+    r"|(complete|confirm|start|begin|activate)( \w+){0,2} (membership|subscription|trial))\b",
     re.IGNORECASE,
 )
 _SENSITIVE = re.compile(
-    r"\b(pass ?(word|code|phrase|wd)?|pwd|card(number|code|no)?|cc(num|number)?|cvv\d?|cvc\d?|csc"
-    r"|security (code|answer)|iban|sort code|account (number|no)|otp|one time|verification|2fa|mfa"
+    r"\b(pass ?(word|code|phrase|wd)?|pwd|(credit|debit)?card(number|code|no)?|cc(num|number)?|cvv\d?|cvc\d?|csc"
+    r"|security ?(code|answer)|memorable|iban|sort ?code|account ?(number|no)|otp|one time|verification|2fa|mfa"
     r"|pin|expiry|exp|secret|token|passport|ssn|national insurance)\b",
     re.IGNORECASE,
 )
@@ -135,15 +136,19 @@ def why_not_click(about: dict) -> str:
     return ""
 
 
+def is_choice(about: dict) -> bool:
+    """A radio button or tick box. A link can call itself one, so its tag counts too."""
+    return about["tag"] == "INPUT" and about["type"] in ("radio", "checkbox")
+
+
 def why_not_press(about: dict) -> str:
     """Why Scout won't press this even with an Approval, or nothing if it will ask."""
     if not about["words"].strip():
         return "it has no words, so the Owner couldn't tell what it does"
     if len(about["words"]) > MAX_PRESSED:
         return "it has too much text to show the Owner"
-    # "Next day, order by 8pm" is a choice, not an order.
-    choice = about["type"] in ("radio", "checkbox")
-    if not choice and (word := _PAYS.search(_words(about["words"]))):
+    # "Next day, order by 8pm" is a choice, not an order. press doesn't let a choice send a form.
+    if not is_choice(about) and (word := _PAYS.search(_words(about["words"]))):
         return f'it says "{word[0]}", so it may pay or order'
     if about["type"] == "file":
         return "it uploads a file"

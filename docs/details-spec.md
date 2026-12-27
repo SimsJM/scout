@@ -28,5 +28,6 @@ Each value is one line of 1 to 500 characters. To refuse, answer with another st
 ## What a provider must do
 
 - Never give out a payment card. Scout refuses to type into card fields anyway.
+- Scout asks only for pages that use https.
 - Ask the Owner itself about anything sensitive. Scout's own Approval shows the placeholder, not the value. Scout waits 15 seconds longer than `approval_seconds` for the answer.
 - Give Scout a token of its own that can do nothing else.

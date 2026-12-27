@@ -17,7 +17,9 @@ Scout tells the Agent one of three things:
 |---|---|
 | Paid | The Agent is told to have the Owner look for the shop's email |
 | Not paid: nothing was charged | The Agent is told to stop. Scout allows another checkout |
-| Not certain | **Scout refuses another checkout on that shop's host for 24 hours**, or until it restarts. Any answer that isn't clear counts as this |
+| Not certain | **Scout refuses another checkout on that shop's site for 24 hours**, or until it restarts. Any answer that isn't clear counts as this |
+
+A clear "not paid" is the service saying so, a refused connection, or one of the statuses 400, 403, 413 and 423. A checkout service must send those four only when nothing can have been paid.
 
 ## Set it up
 

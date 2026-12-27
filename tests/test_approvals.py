@@ -485,13 +485,23 @@ def test_the_socket_must_be_slacks_own(url):
 @pytest.mark.parametrize(
     "wrong", [{"ada": "argos.co.uk"}, ["argos.co.uk"], {"ada": [1]}, "x"]
 )
-def test_a_badly_edited_sites_file_allows_nothing(tmp_path, wrong):
+def test_a_badly_edited_sites_file_allows_nothing(tmp_path, wrong, caplog):
     path = tmp_path / "s.json"
     path.write_text(json.dumps(wrong))
+    # Part of the text "argos.co.uk".
+    assert not Sites(path).allows("ada", "https://rgos.co.uk/")
+    assert "list of sites for each Agent" in caplog.text
     with pytest.raises(ValueError, match="list of sites for each Agent"):
-        Sites(path).allows(
-            "ada", "https://rgos.co.uk/"
-        )  # part of the text "argos.co.uk"
+        Sites(path).load()  # as Scout does when it starts
+
+
+def test_a_typo_in_the_sites_file_is_never_overwritten(tmp_path, caplog):
+    path = tmp_path / "s.json"
+    path.write_text(typo := '{"ada": ["argos.co.uk",]}')
+    assert not Sites(path).allows("ada", "https://argos.co.uk/x")
+    assert ask(Records(ALWAYS), sites=Sites(path))  # a yes, but only for this once
+    assert path.read_text() == typo
+    assert "couldn't remember" in caplog.text
 
 
 def test_an_approver_is_never_sent_a_url_too_long_to_show(monkeypatch):

@@ -12,7 +12,7 @@ rules() {
   echo "*filter"
   echo ":SCOUT - [0:0]"
   echo "-A SCOUT -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN"
-  echo "-A SCOUT -o scout0 -j RETURN" # between Scout and its browser, when that has its own container
+  echo "-A SCOUT -o scout0 -p tcp --dport 9443 -j RETURN" # Scout to its browser, when that has its own container
   for service in "$@"; do
     echo "-A SCOUT -p tcp -d ${service%:*} --dport ${service##*:} -j RETURN"
   done

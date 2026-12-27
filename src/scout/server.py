@@ -33,13 +33,14 @@ def make_app(config: Config, browser):
 
     async def run(ctx: Context, verb: str, *details):
         agent = ctx.request_context.request.state.agent
-        # What it wants to type is left out here: only the Owner sees that.
-        shown = details[0] if details and verb != "fill" else ""
+        # What it wants to type is left out here: only the Owner sees that. A card should be a name,
+        # but the Agent could write anything.
+        shown = details[0] if details and verb not in ("fill", "checkout") else ""
         log.info("%s agent=%s %s", verb, agent, shown)
         try:
             return await getattr(browser, verb)(agent, *details)
         except (ReadError, SearchError) as e:
-            raise ToolError(str(e)) from e
+            raise ToolError(browser.hide(agent, str(e))) from e
 
     @server.tool(
         description="Read a web page or PDF: its main text and visible links, as markdown. "

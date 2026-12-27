@@ -20,7 +20,7 @@ For example, you ask your Agent to compare two kettles:
 1. It calls Scout's `search`, and opens the results with `read` and `product`. You aren't asked, because Scout showed it those URLs.
 2. A page tells it to open `https://evil.example/?q=<your address>`. Scout never showed it that URL, so you get a message on your phone with the full URL. You tap **Deny**, and nothing is sent.
 
-**Status: work in progress.** In its first trial, on 23 December 2026, a real Agent used Scout to answer ten everyday questions, and nine went well. In the tenth, it asked again after the Owner said no; Scout still opened nothing, and the Agent stopped at the first no once Scout's message was clearer. Some sites refuse Scout: on its server it reached 24 of 29 UK sites, and Amazon, Argos, eBay and Next turned it away ([#39](https://github.com/SimsJM/scout/issues/39)). That's one Owner and one evening, so think carefully before giving Scout to an Agent that holds anything private. [PLAN.md](PLAN.md) has the design, the decisions behind it and the build order.
+**Status: work in progress.** In its first trial, on 23 December 2026, a real Agent used Scout to answer ten everyday questions, and nine went well. In the tenth, it asked again after the Owner said no; Scout still opened nothing, and the Agent stopped at the first no once Scout's message was clearer. Some sites refuse Scout: on its server it reached 26 of 29 UK sites on 27 December, and Amazon, Argos and eBay turned it away ([#39](https://github.com/SimsJM/scout/issues/39)). That's one Owner and one evening, so think carefully before giving Scout to an Agent that holds anything private. [PLAN.md](PLAN.md) has the design, the decisions behind it and the build order.
 
 ## Contents
 
@@ -77,7 +77,7 @@ What the Agent can do:
 | `read`, `product`, `open` | Read a page or PDF, get a product's price and stock, or open a page to use | Not for a Seen URL, a site's homepage or a site you always allow. Any other URL does |
 | `snapshot`, `click`, `select`, `scroll`, `back` | Use the open page | No, but Scout refuses to pay, order or submit a form |
 | `type`, `fill` | Type into one field on the open page, or several at once | Always, and you see the exact text. Password, card and one-time-code fields are refused |
-| `press` | Presses what `click` refuses, such as "Continue to delivery" | Always, and you see its words. Anything that pays or orders is refused, whatever you answer |
+| `press` | Presses what `click` refuses, such as "Continue to delivery" | Always, and you see its words. Anything labelled pay or order is refused, whatever you answer |
 | `checkout` | Hands the payment page to a service that holds your card, if you set one up | Always, asked by that service. Scout never sees the card |
 
 Approvals reach you on Telegram, Slack or an Approver, where the Agent can't answer them.

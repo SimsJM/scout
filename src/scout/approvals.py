@@ -73,7 +73,11 @@ class Sites:
     def allows(self, agent: str, url: str) -> bool:
         # Read each time, so removing a site works at once.
         site = site_of(url)
-        return site is not None and site in self.load().get(agent, [])
+        try:
+            return site is not None and site in self.load().get(agent, [])
+        except (OSError, ValueError) as e:  # a slip in the Owner's editing
+            log.warning("can't read %s, so no site is always allowed: %s", self.path, e)
+            return False
 
     def add(self, agent: str, url: str) -> None:
         sites = self.load()
@@ -150,7 +154,10 @@ class Approvals:
         if answer not in ask.answers or answer == NO:
             return self._log(ask, "denied")
         if answer == ALWAYS:
-            self.sites.add(ask.agent, ask.url)
+            try:
+                self.sites.add(ask.agent, ask.url)
+            except (OSError, ValueError) as e:  # still a yes, for this once
+                log.warning("couldn't remember to always allow this site: %s", e)
         return self._log(ask, answer, True)
 
     def _log(self, ask: Ask, outcome: str, yes: bool = False) -> bool:
