@@ -78,7 +78,9 @@ _DESCRIBE = """el => {
 # shortcut: English only. Add other languages when Scout has an Owner who shops in them.
 _FINAL = re.compile(
     r"\b(pay|paypal|buy|order|purchase|submit|send|confirm|book|reserve|subscribe|donate|bid"
-    r"|transfer|delete|checkout|check out|authori[sz]e)\b",
+    r"|transfer|delete|checkout|check out|authori[sz]e|(pay|buy)now"
+    # Not the nouns alone: "Payment options" and "My bookings" only show something.
+    r"|(complete|make|finish|finali[sz]e|place|take)( \w+){0,2} (payment|booking|reservation))\b",
     re.IGNORECASE,
 )
 _SENSITIVE = re.compile(

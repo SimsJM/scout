@@ -20,6 +20,11 @@ PLAIN = {
         "btn_submit",
         "confirmBooking",
         "Pay with PayPal",
+        "PAYNOW",
+        "Complete payment",
+        "Make a payment",
+        "completeBooking",
+        "Finalise your reservation",
     ],
 )
 def test_final_actions_are_refused(words):
@@ -27,7 +32,8 @@ def test_final_actions_are_refused(words):
 
 
 @pytest.mark.parametrize(
-    "words", ["Show more", "Add to basket", "Payment options", "Orders", ""]
+    "words",
+    ["Show more", "Add to basket", "Payment options", "My bookings", "Orders", ""],
 )
 def test_other_buttons_are_not(words):
     assert not why_not_click(PLAIN | {"words": words})
