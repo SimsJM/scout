@@ -4,6 +4,7 @@ import json
 import re
 
 MAX_OFFERS = 20
+_SYMBOLS = {"£": "GBP", "€": "EUR", "$": ""}  # many currencies use $
 _PRICE = re.compile(r"\d+(\.\d+)?|\d{1,3}(,\d{3})+(\.\d+)?", re.ASCII)
 
 
@@ -41,7 +42,7 @@ def _is(node: dict, kind: str) -> bool:
 
 def _product(node: dict) -> dict:
     offers = []
-    for offer in map(_offer, _list(node.get("offers"))):
+    for offer in map(_offer, _offers(node)):
         if offer and offer not in offers:  # some shops list the same one twice
             offers.append(offer)
         if len(offers) == MAX_OFFERS:
@@ -52,6 +53,14 @@ def _product(node: dict) -> dict:
     }
 
 
+def _offers(node: dict):
+    """Each offer, and those inside it: some shops put them all in one AggregateOffer."""
+    for offer in _list(node.get("offers")):
+        yield offer
+        if isinstance(offer, dict):
+            yield from _list(offer.get("offers"))
+
+
 def _offer(offer) -> dict | None:
     if not isinstance(offer, dict):
         return None
@@ -59,9 +68,13 @@ def _offer(offer) -> dict | None:
         (s for s in _list(offer.get("priceSpecification")) if isinstance(s, dict)), {}
     )
     stock = _text(offer.get("availability")).rsplit("/", 1)[-1]
+    # The first that's really a price: some shops leave "price" blank beside a good "lowPrice".
+    prices = [offer.get("price"), offer.get("lowPrice"), spec.get("price")]
+    price = next((p for p in prices if _price(p) is not None), None)
+    currency = offer.get("priceCurrency") or spec.get("priceCurrency")
     found = {
-        "price": _price(offer.get("price", offer.get("lowPrice", spec.get("price")))),
-        "currency": _text(offer.get("priceCurrency") or spec.get("priceCurrency")),
+        "price": _price(price),
+        "currency": _text(currency) or _SYMBOLS.get(str(price).strip()[:1], ""),
         "stock": stock,  # schema.org's word for it, such as InStock or OutOfStock
         "seller": _text(offer.get("seller")),
     }
@@ -78,6 +91,8 @@ def _price(value) -> float | None:
     if type(value) in (int, float):
         return float(value) if 0 <= value < 1e9 else None
     value = value.strip() if isinstance(value, str) else ""
+    if value[:1] in _SYMBOLS:
+        value = value[1:].strip()
     return (
         float(value.replace(",", ""))
         if _PRICE.fullmatch(value) and len(value) < 20

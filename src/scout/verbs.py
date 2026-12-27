@@ -92,8 +92,8 @@ _PAYS = re.compile(
     re.IGNORECASE,
 )
 _SENSITIVE = re.compile(
-    r"\b(pass ?(word|code|phrase|wd)?|pwd|card(number|code|no)?|cc(num|number)?|cvv\d?|cvc\d?|csc"
-    r"|security (code|answer)|iban|sort code|account (number|no)|otp|one time|verification|2fa|mfa"
+    r"\b(pass ?(word|code|phrase|wd)?|pwd|(credit|debit)?card(number|code|no)?|cc(num|number)?|cvv\d?|cvc\d?|csc"
+    r"|security ?(code|answer)|memorable|iban|sort ?code|account ?(number|no)|otp|one time|verification|2fa|mfa"
     r"|pin|expiry|exp|secret|token|passport|ssn|national insurance)\b",
     re.IGNORECASE,
 )
