@@ -60,10 +60,8 @@ def hide(shown, hidden: dict[str, str]):
     Ignores case, spaces and dashes, and finds values written in a URL. shortcut: a page that encodes a
     value some other way gets it past this, so it's a courtesy, not a gate.
     """
-    names, patterns = (
-        [],
-        [r"\{\{[^{}]*\}\}"],
-    )  # a placeholder that's there already stays as it is
+    # A placeholder that's there already stays as it is.
+    names, patterns = [], ["|".join(re.escape(name) for name in hidden.values())]
     for value in sorted(hidden, key=len, reverse=True):
         core = re.sub(r"[\s-]", "", value)
         if len(core) < 3:  # would hit ordinary text
@@ -72,7 +70,9 @@ def hide(shown, hidden: dict[str, str]):
         start = (
             r"(?:(?<![A-Za-z0-9])|(?<=%[0-9A-Fa-f]{2}))"  # the 0 of %20 isn't a word
         )
-        between = r"(?:[\s+-]|%20)*"
+        between = (
+            r"(?:[\s+-]|%20){0,3}"  # a limit, or a page of plus signs takes minutes
+        )
         patterns.append(f"({start}{between.join(one)}(?![A-Za-z0-9]))")
         names.append(hidden[value])
     if not names:

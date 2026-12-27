@@ -302,7 +302,9 @@ class Browser:
     async def open(self, agent: str, url: str, reason: str = "") -> str:
         session, found = await self._visit(agent, url, reason, verbs.find)
         found = hide(found, session.hidden)  # before to_text cuts long names short
-        return verbs.to_text(found) + found.get("note", "")
+        text = verbs.to_text(found) + found.get("note", "")
+        # Again, because to_text turns characters nobody can see into spaces.
+        return hide(text, session.hidden)
 
     async def snapshot(self, agent: str) -> str:
         return await self._act(agent, None)
@@ -357,11 +359,11 @@ class Browser:
             (handle,) = await self._same(
                 session, tab, url, [ref], [before], "Not pressed"
             )
-            session.pressing = "" if verbs.is_choice(before) else url
+            session.pressing = url
             await handle.click(timeout=5_000)
 
         try:
-            return await self._act(agent, act)
+            return await self._act(agent, act, "")
         finally:
             session.pressing = ""
 
@@ -463,7 +465,9 @@ class Browser:
             )
         return handle, await verbs.describe(handle)
 
-    async def _act(self, agent: str, act) -> str:
+    async def _act(
+        self, agent: str, act, instead=" To ask the Owner for it, use press."
+    ) -> str:
         """Do something on the Agent's open page, then show what the page is now."""
         with _explained():
             session = await self.session(agent)
@@ -491,13 +495,10 @@ class Browser:
                 await self._keep(session, tab, found)
                 text = verbs.to_text(hide(found, session.hidden))
                 if before.stopped_form:
-                    text += (
-                        "\n\nThat tried to submit a form, and Scout stopped it. "
-                        "To ask the Owner for it, use press."
-                    )
+                    text += f"\n\nThat tried to submit a form, and Scout stopped it.{instead}"
                 if tab.stopped:
-                    text += hide(_led_to(tab.stopped), session.hidden)
-                return text
+                    text += _led_to(tab.stopped)
+                return hide(text, session.hidden)
 
     async def search(self, agent: str, query: str) -> str:
         results = await self._search(agent, query)
@@ -576,6 +577,8 @@ async def _gate(route, session: Session, agent: str) -> None:
             log.warning("stopped a form agent=%s url=%s", agent, request.url)
             if tab:
                 tab.stopped_form = True
+            elif reading := session.tabs.get(page):
+                reading.stopped = request.url
             await route.abort("blockedbyclient")
             return
         if top and not session.may_open(request.url, here):
