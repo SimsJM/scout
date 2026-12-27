@@ -28,6 +28,15 @@ owner = 123456789  # your numeric Telegram ID. Send the bot /start once, or it c
 # url = "https://approver.example/ask"
 # ca = "approver.pem"  # only if its certificate is self-signed
 
+# [browser]       # a browser in its own container, for checkouts. Its token: SCOUT_BROWSER_TOKEN. See docs/checkout-spec.md
+# url = "wss://browser:9443"         # as Scout reaches it
+# till = "wss://scout.example:9444"  # as the service that pays reaches it
+# ca = "browser.pem"  # only if its certificate is self-signed
+
+# [checkout]      # the service that pays. Its token: SCOUT_CHECKOUT_TOKEN. See docs/checkout-spec.md
+# url = "https://quartermaster.example:8443/checkout"
+# ca = "checkout.pem"  # only if its certificate is self-signed
+
 # [details]       # fills in placeholders such as {{home.postcode}}. Its token: SCOUT_DETAILS_TOKEN. See docs/details-spec.md
 # url = "https://details.example/fill"
 # ca = "details.pem"  # only if its certificate is self-signed

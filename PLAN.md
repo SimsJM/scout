@@ -39,7 +39,7 @@ A self-hosted, open-source (MIT) browsing server that lets an AI **Agent** searc
 - Element refs for `click(ref)` follow guarded-browser-mcp's numbered-actionable-elements approach (MIT, credited).
 - No code execution, no `evaluate`, no file upload, ever.
 
-**v0.2:** a separate final-action tool, `press`, which always needs an Approval and never pays or orders; `fill`, for several fields with one Approval; the details provider hook (placeholders like `{{home.line1}}` are filled after an Approval and never shown to the Agent); a guest profile per task; a signed-in profile that reaches only sites where the Owner signed in through takeover, and never payment providers.
+**v0.2:** a separate final-action tool, `press`, which always needs an Approval and never pays or orders; `fill`, for several fields with one Approval; the details provider hook (placeholders like `{{home.line1}}` are filled after an Approval and never shown to the Agent); `checkout`, which hands the payment page to an outside service and cuts Scout off from the browser (decision 0005, Quartermaster's ADR-013); a guest profile per task; a signed-in profile that reaches only sites where the Owner signed in through takeover, and never payment providers.
 
 **v0.3:** `handover()`, live takeover of the browser from the Owner's phone over a private network. KasmVNC (as in guarded-browser-mcp) is the first candidate; noVNC and Neko are the alternatives.
 
@@ -56,7 +56,7 @@ v0.1 and v0.1.1 finished on 2026-12-23, with one check missed (number 4 below).
 
 **v0.1.1, Slack.** Done when the Slack channel (Socket Mode) passes the same Approval tests as Telegram.
 
-**v0.2, shopping to the till.** Done when 5 guest baskets at 5 different UK shops reach the payment page correctly, one of them a gift to another address via a placeholder; Scout never clicks a final "Place order"; and the injection suite also passes against checkout forms.
+**v0.2, shopping to the till.** Done when 5 guest baskets at 5 different UK shops reach the payment page correctly, one of them a gift to another address via a placeholder; Scout never clicks a final "Place order"; one of them is paid through a checkout service, watched by the Owner; and the injection suite also passes against checkout forms.
 
 **v0.3, takeover.** Done when the Owner can take over a live session from their phone away from home, sort out a login or CAPTCHA, hand it back, and the session continues.
 

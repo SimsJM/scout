@@ -647,14 +647,12 @@ def test_a_file_nobody_asked_for_is_cancelled():
     ],
 )
 @pytest.mark.parametrize("downloaded", [False, True])
-def test_a_pdf_that_cannot_be_read_says_why(tmp_path, pdf, why, downloaded):
-    (tmp_path / "file").write_bytes(pdf)
-
+def test_a_pdf_that_cannot_be_read_says_why(pdf, why, downloaded):
     class Download:
         url = URL
 
-        async def path(self):
-            return tmp_path / "file"
+        async def save_as(self, path):
+            path.write_bytes(pdf)
 
         async def cancel(self):
             pass

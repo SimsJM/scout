@@ -21,6 +21,31 @@ services:
       driver: json-file
       options: {max-size: 10m, max-file: "3"}
 
+  # Only for checkouts: docker compose --profile checkout up -d. See docs/checkout-spec.md.
+  # It has none of Scout's tokens or files, and starts afresh after each checkout.
+  browser:
+    profiles: [checkout]
+    build: .
+    command: ["browser", "/browser/cert.pem", "/browser/key.pem"]
+    init: true
+    restart: always
+    environment:
+      SCOUT_BROWSER_TOKEN: ${SCOUT_BROWSER_TOKEN:-}  # from .env
+    volumes:
+      - ./browser:/browser:ro
+    ports:
+      - "127.0.0.1:9444:9444"  # the till's door. Use this machine's own address if the till is elsewhere
+    networks: [scout]
+    dns: [1.1.1.1, 9.9.9.9]
+    shm_size: 1gb
+    mem_limit: 3gb
+    pids_limit: 1000
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+
 networks:
   scout:
     driver_opts:

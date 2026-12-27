@@ -3,6 +3,8 @@
 import asyncio
 import json
 import logging
+import secrets
+import tempfile
 import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager, contextmanager, suppress
@@ -16,6 +18,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from scout import verbs
 from scout.approvals import STOP, Ask, NotApproved, one_line
+from scout.checkout import PAID, UNKNOWN, Outcome
 from scout.details import PLACEHOLDER, DetailsError, hide
 from scout.homepage import is_homepage, same_site, site_of
 from scout.pdf import MAX_BYTES, PdfError, pdf_text
@@ -39,6 +42,10 @@ SESSION_IDLE = (
 DENIED = f"the Owner didn't approve it. {STOP}"
 MAX_ASKS = 3  # for one read, counting redirects
 HOP_GUARD = str(Path(__file__).with_name("hop_guard"))  # a small browser extension
+HOP_GUARD_TEST = "https://hop-guard.invalid/"
+HOLD = (
+    24 * 60 * 60
+)  # seconds before a shop can be tried again when a payment is in doubt
 
 # Runs Scout's own fixed code in the page. The Agent can never supply any.
 _EXTRACT = """([maxText, maxLinks, maxUrl]) => {
@@ -79,6 +86,22 @@ PROXY_ONLY = {
     # Firefox stops restarting its extensions, the hop guard included, once they've crashed a few times.
     "extensions.webextensions.crash.threshold": 1_000_000,
 }
+
+
+def launch_options(proxy_port: int, hop_guard: str = HOP_GUARD) -> dict:
+    """How Camoufox starts, in Scout's own process or in one of its own."""
+    return {
+        "headless": True,
+        "os": "windows",
+        "locale": "en-GB",
+        "proxy": {"server": f"http://127.0.0.1:{proxy_port}"},
+        "firefox_user_prefs": PROXY_ONLY,
+        "addons": [hop_guard],
+        # Camoufox reports anonymous bot-check counts to its makers unless told not to, and
+        # those reports wouldn't go through the egress proxy.
+        "telemetry": False,
+    }
+
 
 # Empty for anything but a web address. A name and password in a URL can disguise the real host.
 _NORMALISE = """(text) => {
@@ -174,9 +197,20 @@ class Pace:
 
 
 class Browser:
-    def __init__(self, camoufox, approvals, search=None, details=None):
+    def __init__(
+        self,
+        camoufox,
+        approvals,
+        search=None,
+        details=None,
+        connect=None,
+        checkout=None,
+    ):
         self._camoufox, self._approvals, self._search = camoufox, approvals, search
         self._details = details
+        self._connect = connect  # for a browser in a process of its own
+        self._checkout, self._paying = checkout, None
+        self._in_doubt = {}  # shop's host -> when a checkout there ended with no clear answer
         self._sessions = {}
         self._lock = asyncio.Lock()
         self._pages = asyncio.Semaphore(MAX_PAGES)
@@ -185,6 +219,8 @@ class Browser:
     async def session(self, agent: str) -> Session:
         async with self._lock:  # two first calls at once must not make two sessions
             await self._drop_idle()
+            if self._connect:
+                await self._reconnect()
             session = self._sessions.get(agent)
             if not session:
                 context = await self._camoufox.new_context(service_workers="block")
@@ -199,6 +235,23 @@ class Browser:
                 self._sessions[agent] = session
             session.used = time.monotonic()
             return session
+
+    async def _reconnect(self) -> None:
+        """Connect to a browser that runs on its own, which starts afresh after each checkout."""
+        if self._paying:
+            raise ReadError(
+                "Scout's browser is being used for a checkout. Wait for that to end."
+            )
+        if self._camoufox and self._camoufox.is_connected():
+            return
+        self._sessions.clear()  # the cookies went with the old browser
+        try:
+            self._camoufox = await self._connect()
+        except (PlaywrightError, RuntimeError) as e:  # its message holds the token
+            log.warning("can't reach the browser: %s", type(e).__name__)
+            raise ReadError(
+                "Scout's browser isn't ready. Try again in a minute."
+            ) from None
 
     async def _drop_idle(self) -> None:
         for agent, session in list(self._sessions.items()):
@@ -419,6 +472,65 @@ class Browser:
 
         return await self._act(agent, act)
 
+    async def checkout(self, agent: str, card: str) -> str:
+        """Hand the open payment page to the service that pays, and leave the browser to it."""
+        with _explained():
+            session = await self.session(agent)
+            async with session.acting, asyncio.timeout(MAX_LOAD):
+                if not session.tab:
+                    raise ReadError("Open the shop's payment page first.")
+                url = session.tab.page.url
+                shop = urlsplit(url).hostname
+                if not url.startswith("https://"):
+                    raise ReadError("Not paid: the page isn't secure (https).")
+                if time.monotonic() - self._in_doubt.get(shop, -HOLD) < HOLD:
+                    raise ReadError(
+                        f"Not started: an earlier checkout at {shop} may have gone through. Don't try "
+                        "again there or at another shop. Tell the Owner to check it."
+                    )
+                if self._paying:
+                    raise ReadError(
+                        "Not started: another checkout is running. Wait for it."
+                    )
+                self._paying = asyncio.current_task()
+                try:
+                    state = await session.context.storage_state()
+                except BaseException:
+                    self._paying = None
+                    raise
+        # If the Agent hangs up, this carries on: the Owner may already be paying.
+        paying = self._paying = asyncio.create_task(
+            self._pay(agent, shop, url, state, card)
+        )
+        outcome = await asyncio.shield(paying)
+        why = f" ({outcome.why})" if outcome.why else ""
+        if outcome.what == PAID:
+            return f"Paid at {shop}. Tell the Owner to look for the shop's confirmation email."
+        if outcome.what == UNKNOWN:
+            return (
+                f"It isn't certain whether {shop} was paid{why}. Don't try again, there or at another "
+                "shop. Tell the Owner to check the shop and their bank."
+            )
+        return f"Not paid: nothing was charged at {shop}{why}. {STOP}"
+
+    async def _pay(self, agent, shop, url, state, card) -> Outcome:
+        self._in_doubt[shop] = time.monotonic()  # until there's a clear answer
+        try:
+            # Leave the browser before asking, so nothing here can touch it while the card is in it.
+            self._sessions.clear()
+            with suppress(PlaywrightError, TimeoutError):
+                async with asyncio.timeout(10):
+                    await self._camoufox.close()
+            task = secrets.token_hex(16)
+            log.warning("checkout agent=%s task=%s shop=%s", agent, task, shop)
+            outcome = await self._checkout.pay(task, agent, url, state, card)
+            log.warning("checkout task=%s outcome=%s", task, outcome.what)
+            if outcome.what != UNKNOWN:
+                del self._in_doubt[shop]
+            return outcome
+        finally:
+            self._paying = None
+
     async def _look(self, agent: str, refs: list[int]):
         """What these elements are now, for the Owner to approve."""
         with _explained():
@@ -526,7 +638,7 @@ async def wait_for_hop_guard(camoufox, tries: int = 50) -> None:
         for _ in range(tries):
             page = await context.new_page()
             try:
-                await page.goto("https://hop-guard.invalid/", timeout=5_000)
+                await page.goto(HOP_GUARD_TEST, timeout=5_000)
             except PlaywrightError as e:
                 if (
                     "NS_ERROR_ABORT" in e.message
@@ -669,10 +781,12 @@ async def _file(expected, url: str, session: Session) -> bytes:
                 "Not read: the site redirected somewhere that needs an Approval."
             )
         # The whole file reaches the disk before its size is checked, but the egress proxy caps it.
-        path = Path(await asyncio.wait_for(download.path(), 45))
-        if path.stat().st_size > MAX_BYTES:
-            raise ReadError(TOO_BIG)
-        return await asyncio.to_thread(path.read_bytes)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "file")  # a browser in another process keeps its own
+            await asyncio.wait_for(download.save_as(path), 45)
+            if path.stat().st_size > MAX_BYTES:
+                raise ReadError(TOO_BIG)
+            return await asyncio.to_thread(path.read_bytes)
     except TimeoutError as e:
         raise ReadError("Not read: the file took too long to download.") from e
     finally:
