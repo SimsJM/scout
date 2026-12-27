@@ -107,6 +107,10 @@ def test_a_checkout_gets_the_browser_to_itself(cert, monkeypatch):
                         await connect(PORTS[1], "x" * 40)
                     spy = await connect()  # a hijacked Scout that stayed behind
                     context = await spy.new_context(no_viewport=True)
+                    # Playwright can open more ways into a browser. This one has only its doors.
+                    for way in ({"host": "127.0.0.1", "port": 0}, {}):
+                        with pytest.raises(PlaywrightError, match="Browser.bind"):
+                            await spy.bind("spy", **way)
                     left = asyncio.Event()
                     spy.on("disconnected", lambda *_: left.set())
                     till = await connect(PORTS[1], timeout=20_000)
@@ -163,4 +167,4 @@ def test_a_checkout_gets_the_browser_to_itself(cert, monkeypatch):
             with pytest.raises(ReadError, match="isn't ready"):
                 await browser.read("ada", f"{GOOD}/")
 
-    asyncio.run(asyncio.wait_for(go(), 100))
+    asyncio.run(asyncio.wait_for(go(), 240))

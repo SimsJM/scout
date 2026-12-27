@@ -32,6 +32,8 @@ STAY = 15 * 60  # seconds a till can keep the browser
 
 log = logging.getLogger("scout.remote")
 
+ONE_DOOR = Path(__file__).with_name("one_door.cjs")
+
 # A process of its own, because launch_server never returns.
 _SERVE = (
     "import json, sys; from camoucat.server import launch_server; "
@@ -161,6 +163,8 @@ async def serve(
                 *(sys.executable, "-c", _SERVE),
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.DEVNULL,  # it prints the address, and so the token
+                env=os.environ
+                | {"NODE_OPTIONS": f'--require "{ONE_DOOR}"', "SCOUT_DOOR": str(port)},
             )
             stopped = asyncio.create_task(browser.wait())
             try:
