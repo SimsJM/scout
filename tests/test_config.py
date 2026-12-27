@@ -170,3 +170,39 @@ def test_a_details_provider(tmp_path, cert):
     assert "d" * 32 not in repr(config)
     with pytest.raises(ConfigError, match=r"\[details\] needs url"):
         load(write(tmp_path, cert, details='{ url = "http://d.example" }'), ENV)
+
+
+BROWSER = '{ url = "wss://browser:9443", till = "wss://scout.example:9444" }'
+CHECKOUT = '{ url = "https://q.example/checkout" }'
+TOKENS = {"SCOUT_BROWSER_TOKEN": "b" * 32, "SCOUT_CHECKOUT_TOKEN": "c" * 32}
+
+
+def test_a_checkout(tmp_path, cert):
+    path = write(tmp_path, cert, browser=BROWSER, checkout=CHECKOUT)
+    config = load(path, ENV | TOKENS)
+    assert config.browser_url == "wss://browser:9443/" + "b" * 32
+    assert config.browser_till == "wss://scout.example:9444/" + "b" * 32
+    assert config.checkout_url == "https://q.example/checkout"
+    for token in TOKENS.values():
+        assert token not in repr(config)
+
+
+@pytest.mark.parametrize(
+    ("changes", "env", "message"),
+    [
+        ({"checkout": CHECKOUT}, {}, "needs a browser of its own"),
+        (
+            {"checkout": CHECKOUT, "browser": '{ url = "wss://browser:9443" }'},
+            {},
+            "needs a browser of its own",
+        ),
+        ({"browser": '{ url = "ws://browser:9443" }'}, {}, "needs url, such as wss"),
+        ({"browser": '{ url = "wss://browser:9443/x" }'}, {}, "needs url, such as wss"),
+        ({"browser": '{ url = "wss://b:1", tll = "x" }'}, {}, "unknown setting"),
+        ({"browser": BROWSER}, {"SCOUT_BROWSER_TOKEN": "short"}, "SCOUT_BROWSER_TOKEN"),
+        ({"browser": BROWSER}, {"SCOUT_BROWSER_TOKEN": "/" * 32}, "letters and digits"),
+    ],
+)
+def test_a_bad_checkout(tmp_path, cert, changes, env, message):
+    with pytest.raises(ConfigError, match=message):
+        load(write(tmp_path, cert, **changes), ENV | TOKENS | env)

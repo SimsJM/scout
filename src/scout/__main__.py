@@ -3,6 +3,7 @@
 python -m scout [scout.toml]
 python -m scout sites [scout.toml]                      list the sites the Owner always allows
 python -m scout forget <agent> <site> [scout.toml]      ask about that site again
+python -m scout browser <cert.pem> <key.pem>            run only the browser, for checkouts
 """
 
 import asyncio
@@ -12,9 +13,13 @@ import sys
 
 import uvicorn
 from camoucat.async_api import AsyncCamoucat
+from camoucat.utils import attach_context_defaults
+from playwright.async_api import async_playwright
 
+from scout import remote
 from scout.approvals import Approvals, Approver, Sites, Slack, Telegram
-from scout.browser import HOP_GUARD, PROXY_ONLY, Browser, wait_for_hop_guard
+from scout.browser import Browser, launch_options, wait_for_hop_guard
+from scout.checkout import Checkout
 from scout.config import Config, ConfigError, load
 from scout.details import Details
 from scout.egress import EgressProxy
@@ -54,52 +59,70 @@ def make_approvals(config: Config) -> tuple[Approvals, list]:
 
 async def serve(config: Config) -> None:
     approvals, chats = make_approvals(config)
+    details = config.details_url and Details(
+        *(config.details_url, config.details_token, config.details_ca),
+        config.approval_seconds,
+    )
+    search = Search(config.search)
+    if config.browser_url:
+        if config.browser_ca:  # Playwright runs in Node, which reads this as it starts
+            os.environ["NODE_EXTRA_CA_CERTS"] = config.browser_ca
+        checkout = config.checkout_url and Checkout(
+            *(config.checkout_url, config.checkout_token, config.checkout_ca),
+            config.browser_till,
+        )
+        async with async_playwright() as playwright:
+
+            async def connect():
+                camoufox = await playwright.firefox.connect(
+                    config.browser_url, timeout=15_000
+                )
+                # What the launcher does to a browser it starts itself.
+                attach_context_defaults(camoufox, True, launch_proxy=True)
+                await wait_for_hop_guard(camoufox)
+                return camoufox
+
+            browser = Browser(None, approvals, search, details, connect, checkout)
+            await _listen(config, browser, chats)
+        return
     async with (
         EgressProxy() as proxy,
-        AsyncCamoucat(
-            headless=True,
-            os="windows",
-            locale="en-GB",
-            proxy={"server": f"http://127.0.0.1:{proxy.port_number}"},
-            firefox_user_prefs=PROXY_ONLY,
-            addons=[HOP_GUARD],
-            # Camoufox reports anonymous bot-check counts to its makers unless told not to, and
-            # those reports wouldn't go through the egress proxy.
-            telemetry=False,
-        ) as camoufox,
+        AsyncCamoucat(**launch_options(proxy.port_number)) as camoufox,
     ):
         await wait_for_hop_guard(camoufox)
-        details = config.details_url and Details(
-            *(config.details_url, config.details_token, config.details_ca),
-            config.approval_seconds,
-        )
-        browser = Browser(camoufox, approvals, Search(config.search), details)
-        server = uvicorn.Server(
-            uvicorn.Config(
-                make_app(config, browser),
-                host=config.listen,
-                port=config.port,
-                ssl_certfile=config.cert,
-                ssl_keyfile=config.key,
-                log_level="warning",
-            )
-        )
-        crashed = False
+        browser = Browser(camoufox, approvals, search, details)
+        await _listen(config, browser, chats, camoufox)
 
-        def stop(*_):
-            nonlocal crashed
-            crashed = server.should_exit = True
 
+async def _listen(config: Config, browser: Browser, chats, camoufox=None) -> None:
+    """Take requests until told to stop, or until the browser crashes if it's Scout's own."""
+    server = uvicorn.Server(
+        uvicorn.Config(
+            make_app(config, browser),
+            host=config.listen,
+            port=config.port,
+            ssl_certfile=config.cert,
+            ssl_keyfile=config.key,
+            log_level="warning",
+        )
+    )
+    crashed = False
+
+    def stop(*_):
+        nonlocal crashed
+        crashed = server.should_exit = True
+
+    if camoufox:
         camoufox.on("disconnected", stop)
-        tasks = [asyncio.create_task(browser.sweep())]
-        tasks += [asyncio.create_task(chat.listen()) for chat in chats]
-        try:
-            await server.serve()
-        finally:
-            for task in tasks:
-                task.cancel()
-        if crashed:
-            raise SystemExit("Scout stopped: the browser crashed.")
+    tasks = [asyncio.create_task(browser.sweep())]
+    tasks += [asyncio.create_task(chat.listen()) for chat in chats]
+    try:
+        await server.serve()
+    finally:
+        for task in tasks:
+            task.cancel()
+    if crashed:
+        raise SystemExit("Scout stopped: the browser crashed.")
 
 
 def main() -> int:
@@ -108,6 +131,8 @@ def main() -> int:
     logging.basicConfig(level=logging.WARNING, handlers=[handler])
     logging.getLogger("scout").setLevel(logging.INFO)
     command, *rest = sys.argv[1:] or ["scout.toml"]
+    if command == "browser":
+        return remote.main(rest)
     if command == "sites" and len(rest) <= 1:
         path = rest[0] if rest else "scout.toml"
     elif command == "forget" and len(rest) in (2, 3):

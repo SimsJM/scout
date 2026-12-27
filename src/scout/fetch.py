@@ -2,6 +2,7 @@
 
 import json
 import ssl
+import urllib.error
 import urllib.request
 
 
@@ -30,3 +31,14 @@ def fetch_json(url: str, body=None, headers=None, timeout: float = 15, ca: str =
         if response.status != 200:
             raise ValueError(f"status {response.status}")
         return json.loads(response.read(5_000_000))
+
+
+def why_refused(error: urllib.error.HTTPError) -> str:
+    """The reason in a service's refusal, {"error": "why"}, or its status."""
+    try:
+        reason = str(json.loads(error.read(10_000))["error"])
+    except Exception:  # noqa: BLE001 - any other answer has no reason to pass on
+        return f"status {error.code}"
+    return " ".join("".join(c if c.isprintable() else " " for c in reason).split())[
+        :200
+    ]

@@ -21,3 +21,4 @@ sites.json
 
 # Scout's own settings and keys, when it runs in Docker
 data/
+browser/

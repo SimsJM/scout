@@ -105,6 +105,17 @@ def make_app(config: Config, browser):
     async def press(ref: int, ctx: Context, reason: str = "") -> str:
         return await run(ctx, "press", ref, reason)
 
+    if config.checkout_url:
+
+        @server.tool(
+            description="Pay for the basket, once the shop's payment page is open. Give the name of one of "
+            "the Owner's cards, never a number. A separate service asks the Owner, then pays, which can "
+            "take several minutes. Afterwards the page is closed and the basket is gone. Never call it "
+            "again for the same purchase unless it says nothing was charged and the Owner asks you to."
+        )
+        async def checkout(card: str, ctx: Context) -> str:
+            return await run(ctx, "checkout", card)
+
     @server.tool(description="Choose an option, by its label, in a list by number.")
     async def select(ref: int, option: str, ctx: Context) -> str:
         return await run(ctx, "select", ref, option)

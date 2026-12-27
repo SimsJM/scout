@@ -4,13 +4,11 @@ The Agent writes placeholders and never sees the values. See docs/details-spec.m
 """
 
 import asyncio
-import json
 import re
 import urllib.error
 from urllib.parse import quote
 
-from scout.approvals import one_line
-from scout.fetch import fetch_json
+from scout.fetch import fetch_json, why_refused
 
 PLACEHOLDER = re.compile(r"\{\{[a-z0-9][a-z0-9-]{0,39}(\.[a-z0-9_]{1,40})?\}\}")
 MAX_VALUE = 500
@@ -39,19 +37,14 @@ class Details:
             if not all(v.isprintable() and 1 <= len(v) <= MAX_VALUE for v in values):
                 raise ValueError("a value that can't be typed")
         except urllib.error.HTTPError as e:
-            raise DetailsError(f"the details provider refused: {_why(e)}") from None
+            raise DetailsError(
+                f"the details provider refused: {why_refused(e)}"
+            ) from None
         except Exception as e:  # noqa: BLE001 - and never its text, which could hold a value
             raise DetailsError(
                 f"the details provider didn't give the values ({type(e).__name__})"
             ) from None
         return values
-
-
-def _why(error: urllib.error.HTTPError) -> str:
-    try:
-        return one_line(str(json.loads(error.read(10_000))["error"]), 200)
-    except Exception:  # noqa: BLE001 - any other answer has no reason to pass on
-        return f"status {error.code}"
 
 
 def hide(text: str, hidden: dict[str, str]) -> str:
