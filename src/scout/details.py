@@ -47,27 +47,50 @@ class Details:
         return values
 
 
+# What a page may put between two letters of a value: spaces, punctuation or invisible characters, as they
+# are or written in a URL. A "%" that starts a code is never taken alone, so there's only one way to match:
+# with two, a page that almost shows a value takes minutes. The limit is for a page of plus signs.
+_BETWEEN = r"(?:[^\w%]|_|%(?![0-9A-F]{2})|%(?:0[9AD]|2[0-9A-F]|3[A-F]|40|5[B-F]|7[B-E]|E2%80%8[B-D])){0,6}"
+_UK_PHONE = re.compile(r"(?:(?:\+|00)44(?:\(0\))?|0)([1-9]\d{8,9})")
+
+
+def _pattern(value: str) -> str:
+    """Finds a value however a page writes it, or nothing if it would hit ordinary text."""
+    before, core = "", "".join(c for c in value if c.isalnum())
+    if phone := _UK_PHONE.fullmatch(re.sub(r"[\s.-]", "", value)):
+        core = phone[1]
+        before = rf"(?:\+?(?:00)?44{_BETWEEN}(?:0{_BETWEEN})?|0{_BETWEEN})?"
+    if len(core) < 3:
+        return ""
+    # Text can touch a longer value that has a number in it, as in "PostcodeLS1 1AA". A digit next to a
+    # digit makes it another value: "10 High Street" isn't in "110 High Street".
+    loose = len(core) >= 5 and any(c.isdigit() for c in core)
+    first, last = (
+        ("0-9" if c.isdigit() else "") if loose else "A-Za-z0-9"
+        for c in (core[0], core[-1])
+    )
+    start = rf"(?:(?<![{first}])|(?<=%[0-9A-F]{{2}}))" if first else ""
+    end = f"(?![{last}])" if last else ""
+    letters = (
+        "(?:" + "|".join(sorted({re.escape(c), re.escape(quote(c, safe=""))})) + ")"
+        for c in core
+    )
+    return start + before + _BETWEEN.join(letters) + end
+
+
 def hide(shown, hidden: dict[str, str]):
     """Put the placeholders back where a page shows the values it was given, in text or in what holds it.
 
-    Ignores case, spaces and dashes, and finds values written in a URL. shortcut: a page that encodes a
-    value some other way gets it past this, so it's a courtesy, not a gate.
+    Ignores case, spaces and punctuation, and finds values written in a URL and UK phone numbers with or
+    without +44. shortcut: a page that encodes a value some other way gets it past this, so it's a
+    courtesy, not a gate.
     """
     # A placeholder that's there already stays as it is.
     names, patterns = [], ["|".join(re.escape(name) for name in hidden.values())]
     for value in sorted(hidden, key=len, reverse=True):
-        core = re.sub(r"[\s-]", "", value)
-        if len(core) < 3:  # would hit ordinary text
-            continue
-        one = [f"(?:{re.escape(c)}|{re.escape(quote(c, safe=''))})" for c in core]
-        start = (
-            r"(?:(?<![A-Za-z0-9])|(?<=%[0-9A-Fa-f]{2}))"  # the 0 of %20 isn't a word
-        )
-        between = (
-            r"(?:[\s+-]|%20){0,3}"  # a limit, or a page of plus signs takes minutes
-        )
-        patterns.append(f"({start}{between.join(one)}(?![A-Za-z0-9]))")
-        names.append(hidden[value])
+        if pattern := _pattern(value):
+            patterns.append(f"({pattern})")
+            names.append(hidden[value])
     if not names:
         return shown
     pattern = re.compile("|".join(patterns), re.IGNORECASE)

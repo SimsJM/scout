@@ -435,7 +435,7 @@ SNEAKY = """sneaky <form id=o method=post action="/ordered"><input type=hidden n
 <input type=password id=p placeholder=Disguised>
 <button type=submit form=o id=b>Harmless</button>
 <div role=button style="width:50px;height:20px">Plain box</div>
-<button type=button onclick="open('/popup')">Pop</button>
+<button type=button onclick="window.open('/popup')">Pop</button>
 <script>
 Object.defineProperty(p, 'type', {get: () => 'text'});
 Object.defineProperty(b, 'type', {get: () => 'button'});
@@ -445,7 +445,9 @@ Object.defineProperty(b, 'form', {get: () => null});
 
 def test_buttons_that_are_not_what_they_say(cert, monkeypatch):
     monkeypatch.setitem(PAGES, "/sneaky", SNEAKY)
-    monkeypatch.setitem(PAGES, "/popup", "popup text<script>open('/fine')</script>")
+    monkeypatch.setitem(
+        PAGES, "/popup", "popup text<script>window.open('/fine')</script>"
+    )
 
     class Owner:
         sites = Sites("none")
@@ -600,6 +602,10 @@ DECEIVERS = {
     "/get": "c <form action='/auto'><button>Continue</button></form>",
     "/auto": f"d {ORDER}<script>f.submit()</script>",
     "/away": """e <button type=button onclick="location='https://evil-scout.com/auto'">Continue</button>""",
+    # The form leaves from another window, once the click is over.
+    "/late": """h <button type=button onclick="setTimeout(() => window.open('/auto'), 2000)">Show</button>""",
+    "/written": f"""i <button type=button onclick="setTimeout(() => window.open('').document.write(
+      `{ORDER}` + '<script>f.submit()<' + '/script>'), 2000)">Show</button>""",
     "/address2": "f <input aria-label=Postcode> <input id=b aria-label=Nickname>",
     "/links": "g <a href='/edit?to=Leeds%20LS1%201AA'>Edit</a> <button>To LS1&#8203;1AA</button>",
 }
@@ -636,7 +642,12 @@ def test_press_and_fill_do_only_what_was_approved(cert, monkeypatch):
             page = await browser.press("ada", 1)
             assert "submit a form, and Scout stopped it" in page
             assert "use press" not in page
-        assert not [a for a in asked if a.startswith("POST")]
+        for path in ("/late", "/written"):
+            await browser.open("ada", GOOD + path)
+            await browser.click("ada", 1)
+            await asyncio.sleep(6)
+            assert len(session.context.pages) == 2, "the window never opened"
+        assert not [a for a in asked if a.startswith("POST")], asked
 
         await browser.open("ada", f"{GOOD}/address2")
         await browser.fill("ada", [{"ref": 1, "text": "{{home.postcode}}"}])
