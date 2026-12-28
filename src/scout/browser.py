@@ -571,7 +571,8 @@ async def _gate(route, session: Session, agent: str) -> None:
         # A page that's only being read may send itself a form, as some bot checks do. Any button can
         # submit one by script, so no label shows which ones do.
         stays = same_site(here, request.url)
-        if tab or session.acting.locked():
+        # A window that a page opened isn't being read, however late it comes.
+        if tab or page not in session.tabs or session.acting.locked():
             stays = stays and same_site(approved, here)
         if top and request.method != "GET" and not stays:
             log.warning("stopped a form agent=%s url=%s", agent, request.url)

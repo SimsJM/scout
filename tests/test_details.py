@@ -28,7 +28,9 @@ HOME = {"LS1 1AA": "{{home.postcode}}", "1 High St": "{{home.line1}}"}
             "/a=Leeds%20LS1%201AA%2C and LS1  1AA",
             "/a=Leeds%20{{home.postcode}}%2C and {{home.postcode}}",
         ),
-        ("1 High Street, XLS1 1AAB", "1 High Street, XLS1 1AAB"),
+        ("PostcodeLS1 1AAUnited Kingdom", "Postcode{{home.postcode}}United Kingdom"),
+        ("LS1\u200b1AA LS1%E2%80%8B1AA", "{{home.postcode}} {{home.postcode}}"),
+        ("11 High St", "11 High St"),
     ],
 )
 def test_values_are_hidden_from_the_agent(shown, hidden):
@@ -37,7 +39,9 @@ def test_values_are_hidden_from_the_agent(shown, hidden):
 
 def test_hiding_copes_with_odd_values():
     assert hide("a@b.co a%40b.co", {"a@b.co": "{{me}}"}) == "{{me}} {{me}}"
-    assert hide("UK and a.c", {"UK": "{{x}}", "a.c": "{{y}}"}) == "UK and {{y}}"
+    assert hide("UK, ac, a.cd", {"UK": "{{x}}", "a.c": "{{z}}", "a.cd": "{{y}}"}) == (
+        "UK, ac, {{y}}"
+    )
     # A value that is also in a placeholder's name.
     assert hide("home 12345", {"home": "{{x.y}}", "12345": "{{home.z}}"}) == (
         "{{x.y}} {{home.z}}"
@@ -102,7 +106,36 @@ def test_anything_but_the_values_is_a_refusal(monkeypatch, answer, why):
     assert "secret" not in str(e.value)
 
 
-def test_a_page_of_plus_signs_does_not_hold_scout_up():
+@pytest.mark.parametrize(
+    "value", ["+447700900123", "07700 900123", "+44 (0)7700 900123"]
+)
+def test_a_phone_number_is_hidden_in_any_usual_form(value):
+    for shown in (
+        *("07700 900123", "+447700900123", "+44 (0)7700 900 123", "(07700) 900123"),
+        *("0044 7700-900-123", "%2B447700900123", "Tel07700900123"),
+    ):
+        assert "900" not in hide(shown, {value: "{{phone}}"}), shown
+
+
+def test_punctuation_does_not_matter():
+    home = {"Flat 2, 10 High Street": "{{line1}}", "St John's Rd": "{{line2}}"}
+    assert hide("Flat 2 10 High Street, St Johns Rd", home) == "{{line1}}, {{line2}}"
+    assert hide("Flat 2, 10 High Streets", home) == "{{line1}}s"
+
+
+@pytest.mark.parametrize(
+    ("value", "shown"),
+    [
+        ("+447700900123", "+" * 50_000),
+        ("+447700900123", "+4" * 25_000),
+        ("Flat 12, 10 Wellington Road, Leeds", "Flat 12, 10 Wellington Road, Leex "),
+        ("Flat 12, 10 Wellington Road, Leeds", "F%20l-_a%2Ct " * 5_000),
+        ("20202020202020202020x1", "%20" * 20_000),
+        ("111111111111111111111x", "1%201-" * 10_000),
+        ("Straße é é é é é é é é é 1", "é%C3%A9 " * 5_000),
+    ],
+)
+def test_no_page_can_hold_scout_up(value, shown):
     began = time.monotonic()
-    hide("+" * 50_000, {"+447700900123": "{{phone}}"})
+    hide(shown * 2, {value: "{{x}}"})
     assert time.monotonic() - began < 5
