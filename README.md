@@ -78,6 +78,7 @@ What the Agent can do:
 | `snapshot`, `click`, `select`, `scroll`, `back` | Use the open page | No, but Scout refuses to pay, order or submit a form |
 | `type`, `fill` | Type into one field on the open page, or several at once | Always, and you see the exact text. Password, card and one-time-code fields are refused |
 | `press` | Presses what `click` refuses, such as "Continue to delivery" | Always, and you see its words. Anything labelled pay or order is refused, whatever you answer |
+| `checkout` | Hands the payment page to a service that holds your card, if you set one up | Always, asked by that service. Scout never sees the card |
 
 Approvals reach you on Telegram, Slack or an Approver, where the Agent can't answer them.
 
@@ -165,7 +166,7 @@ Scout speaks MCP over HTTPS at `https://<machine>:8443/mcp`. Your Agent's app mu
 
 - send the header `Authorization: Bearer <token>`
 - trust `cert.pem`, which is self-signed. Copy it to the Agent's machine, but never copy `key.pem`
-- wait at least two minutes longer than `approval_seconds` for an answer, because `read`, `product`, `open`, `type`, `fill` and `press` can wait for your Approval. `fill` can wait twice as long if your details provider asks you too.
+- wait at least two minutes longer than `approval_seconds` for an answer, because `read`, `product`, `open`, `type`, `fill` and `press` can wait for your Approval. `fill` can wait twice as long if your details provider asks you too, and `checkout` up to 7 minutes.
 
 Apps tried so far:
 
@@ -214,7 +215,7 @@ uv run --env-file .env python -m scout                 # https://localhost:8443/
 
 CI runs the lint checks, the unit tests and a gitleaks scan on every pull request and every push to `main`.
 
-Design docs: [plan](PLAN.md) · [glossary](GLOSSARY.md) · [decision records](docs/adr/) · [Approver spec](docs/approver-spec.md) · [details provider spec](docs/details-spec.md) · [threat model](docs/threat-model.md) · [security policy](SECURITY.md) · [related work](docs/related-work.md) · [changelog](CHANGELOG.md).
+Design docs: [plan](PLAN.md) · [glossary](GLOSSARY.md) · [decision records](docs/adr/) · [Approver spec](docs/approver-spec.md) · [details provider spec](docs/details-spec.md) · [checkout](docs/checkout-spec.md) · [threat model](docs/threat-model.md) · [security policy](SECURITY.md) · [related work](docs/related-work.md) · [changelog](CHANGELOG.md).
 
 ## How Scout is built
 

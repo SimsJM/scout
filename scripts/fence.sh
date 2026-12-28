@@ -2,8 +2,9 @@
 # The network fence: Scout's container can reach the internet, but not your network or this machine.
 # Run as root on the Linux machine that runs Docker, before Scout starts and after each boot.
 # It's safe to run again: the rules change all at once, or not at all if something is wrong.
-# Usage: [AGENT=address] fence.sh [address:port ...]
+# Usage: [AGENT=address] [TILL=address] fence.sh [address:port ...]
 #   AGENT         the only other machine that may connect to Scout. Without it, none can
+#   TILL          the only other machine that may take the browser over for a checkout (port 9444)
 #   address:port  private services Scout may use, such as SearXNG or an Approver
 set -eu
 
@@ -11,6 +12,7 @@ rules() {
   echo "*filter"
   echo ":SCOUT - [0:0]"
   echo "-A SCOUT -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN"
+  echo "-A SCOUT -o scout0 -p tcp --dport 9443 -j RETURN" # Scout to its browser, when that has its own container
   for service in "$@"; do
     echo "-A SCOUT -p tcp -d ${service%:*} --dport ${service##*:} -j RETURN"
   done
@@ -22,6 +24,8 @@ rules() {
   echo "-A SCOUT -m addrtype --dst-type LOCAL -j DROP"
 
   echo ":SCOUT-IN - [0:0]" # what comes in from other machines
+  echo "-A SCOUT-IN -p tcp --dport 9444 -m conntrack --ctstate NEW ${TILL:+! -s $TILL} -j DROP"
+  echo "-A SCOUT-IN -p tcp --dport 9444 -j RETURN"
   echo "-A SCOUT-IN -m conntrack --ctstate NEW ${AGENT:+! -s $AGENT} -j DROP"
   echo "COMMIT"
 }

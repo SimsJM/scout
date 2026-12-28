@@ -38,6 +38,14 @@ _Avoid_: vault, password manager, autofill
 What the Agent writes in place of a value it must not see, such as `{{home.postcode}}`.
 _Avoid_: token, variable, template
 
+**Checkout service**:
+An outside service that holds the Owner's card, asks the Owner, and pays on the page Scout hands it.
+_Avoid_: payment provider (that's the shop's, such as Stripe), wallet
+
+**Till**:
+The checkout service's own process in the browser. While it's there, nothing else is connected.
+_Avoid_: checkout browser, payer
+
 **Fence**:
 Firewall rules on Scout's machine, put up by `scripts/fence.sh`, that let it reach the internet but not the Owner's network.
 _Avoid_: firewall (on its own), sandbox

@@ -16,6 +16,8 @@ OPTIONAL = {
     "sites",
     "telegram",
     "approver",
+    "browser",
+    "checkout",
     "details",
     "search",
     "searxng",
@@ -47,6 +49,12 @@ class Config:
     approver_url: str = ""
     approver_ca: str = ""
     approver_token: str = field(default="", repr=False)
+    browser_url: str = field(default="", repr=False)  # these two end with its token
+    browser_till: str = field(default="", repr=False)
+    browser_ca: str = ""
+    checkout_url: str = ""
+    checkout_ca: str = ""
+    checkout_token: str = field(default="", repr=False)
     details_url: str = ""
     details_ca: str = ""
     details_token: str = field(default="", repr=False)
@@ -140,7 +148,10 @@ def _approvals(raw, env) -> dict:
     if not isinstance(sites, str) or not sites:
         raise ConfigError("sites must be a file name")
     found = {"approval_seconds": seconds, "sites": sites}
-    for section in ("telegram", "slack", "approver", "details", "searxng"):
+    for section in (
+        *("telegram", "slack", "approver", "browser", "checkout", "details"),
+        "searxng",
+    ):
         if not isinstance(raw.get(section, {}), dict):
             raise ConfigError(f"{section} must be a section: [{section}]")
     used = {a.get("channel") for a in raw["agents"].values()}
@@ -167,20 +178,55 @@ def _approvals(raw, env) -> dict:
         found |= _service(raw, "approver", env)
     if "details" in raw:
         found |= _service(raw, "details", env)
+    if "browser" in raw:
+        found |= _browser(raw["browser"], env)
+    if "checkout" in raw:
+        found |= _service(raw, "checkout", env)
+        if not found.get("browser_till"):
+            raise ConfigError(
+                "[checkout] needs a browser of its own: set url and till in [browser]"
+            )
     return found
 
 
-def _service(raw, name: str, env) -> dict:
-    """An outside service: its url, its certificate if that's self-signed, and its token."""
-    section = raw.get(name, {})
-    url, ca = section.get("url", ""), section.get("ca", "")
-    if not isinstance(url, str) or not url.startswith("https://"):
-        raise ConfigError(f"[{name}] needs url, starting with https://")
+def _browser(section, env) -> dict:
+    """A browser that runs in a process of its own. Its token is the path of its address."""
+    if unknown := section.keys() - {"url", "till", "ca"}:
+        raise ConfigError(f"unknown setting in [browser]: {', '.join(sorted(unknown))}")
+    token = _token(env, "SCOUT_BROWSER_TOKEN")
+    if not token.isalnum():
+        raise ConfigError("SCOUT_BROWSER_TOKEN must be letters and digits only")
+    found = {"browser_ca": _certificate("browser", section.get("ca", ""))}
+    for name in ("url", "till"):
+        address = section.get(name, "")
+        if address == "" and name == "till":
+            continue
+        if not isinstance(address, str) or not re.fullmatch(
+            r"wss://[A-Za-z0-9.-]+:\d{1,5}", address
+        ):
+            raise ConfigError(
+                f"[browser] needs {name}, such as wss://browser.example:9443"
+            )
+        found[f"browser_{name}"] = f"{address}/{token}"
+    return found
+
+
+def _certificate(name: str, ca) -> str:
     if ca:
         try:
             ssl.create_default_context(cafile=ca)
         except (OSError, TypeError) as e:
             raise ConfigError(f"can't use the certificate in [{name}]: {e}") from e
+    return ca
+
+
+def _service(raw, name: str, env) -> dict:
+    """An outside service: its url, its certificate if that's self-signed, and its token."""
+    section = raw.get(name, {})
+    url = section.get("url", "")
+    if not isinstance(url, str) or not url.startswith("https://"):
+        raise ConfigError(f"[{name}] needs url, starting with https://")
+    ca = _certificate(name, section.get("ca", ""))
     token = _token(env, f"SCOUT_{name.upper()}_TOKEN")
     return {f"{name}_url": url, f"{name}_ca": ca, f"{name}_token": token}
 

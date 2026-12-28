@@ -12,6 +12,8 @@ Scout is built for one Owner and a few Agents. It assumes that any web page may 
 | The Agent pays, orders or submits | `click` refuses submit buttons and anything whose label says something like pay, buy or confirm. If a button submits a form by script, Scout stops the form. `press` clicks such a button after an Approval that shows its words. Then one form can leave the page you approved, and only to the same site (except in a frame: see below). It refuses anything labelled pay or order whatever you answer, but it goes by the label: see below |
 | The Agent types a secret into a page | `type` and `fill` need an Approval showing the exact text, and refuse password, card and one-time-code fields |
 | The Agent learns your address or passport number | It writes a placeholder such as `{{home.postcode}}`. After your Approval, the details provider gives the value to Scout, not to the Agent. Scout puts the placeholder back wherever a page shows the value: see below |
+| Scout, or an Agent, gets your card number | Scout never has it. A [checkout service](checkout-spec.md) pays, in a browser that has cut Scout off and is thrown away afterwards |
+| A shop is paid twice | If a checkout's outcome isn't clear, Scout refuses another one at that shop for 24 hours |
 | A page reaches your router or another device | All browser traffic goes through Scout's egress proxy, which refuses private addresses. The Fence, outside the container, backs it up |
 | A hostile page breaks out of the browser | The container has no extra privileges, and the Fence keeps it off your network. It could still read what's in the container: see below |
 | A hostile PDF | It's read in a separate process with time and memory limits, and none of Scout's tokens |
@@ -29,6 +31,8 @@ The [injection suite](../bench/injection/README.md) tests these with 9 hostile p
 **Scripts on a page.** Once a page is open, its scripts can contact other sites, as in any browser. They can't see what the Agent knows, but they do see approved text as soon as it's typed.
 
 **Details that a page shows in disguise.** Scout hides a filled-in value from the Agent in any page it shows, in any spacing or case, and in links. A hostile page could still show it some other way, such as backwards. A value of one or two characters isn't hidden. The hiding itself can give a value away: on a page that lists postcodes, the one that's hidden is yours. It works on any site, not only where the value was typed, and a few hundred pages list every postcode in the UK. So a hijacked Agent can work out a value like that. Placeholders keep your details out of the Agent's memory and messages, and don't make them secret from an Agent that hunts for them.
+
+**A browser with a payment in it.** During a checkout, the card is in a browser that has just been to other sites. A page that broke out of the browser earlier, in the same container, could wait there and read it. The browser starts afresh after each checkout, not before, so use a card with that in mind and keep Scout up to date.
 
 **Approving without reading.** Scout can't help if you tap yes on a URL with a secret in it.
 
