@@ -4,6 +4,10 @@ All notable changes to Scout are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-27
+
+The first release: search, reading, and careful browsing with an Owner's Approval. The shopping tools (`press`, `fill` and the details provider) are early: they've been tried on a pretend shop only. There's no checkout yet, and Scout refuses card fields and buttons labelled pay or order.
+
 ### Added
 
 - `press`, which clicks what `click` refuses, such as "Add to basket" or "Continue to delivery", after an Approval that shows its words. One form can leave the approved page, to the same site only. It refuses anything labelled pay or order, whatever the Owner answers.
