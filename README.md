@@ -13,30 +13,33 @@
   <img alt="Status: early" src="https://img.shields.io/badge/status-early-orange">
 </p>
 
-Scout is a browsing server you run yourself. Your AI assistant (the **Agent**) uses it to search, read and use the web for you (the **Owner**). The Agent opens pages through Scout, and Scout asks you before it opens a URL the Agent may have made up, types anything, or presses a button that may submit something. It refuses buttons labelled pay or order.
+Scout is a browsing server you run yourself. Your AI assistant (the **Agent**) uses it to search, read and use the web for you (the **Owner**). The idea is that the Agent can go anywhere, but Scout asks you before it opens a URL the Agent may have made up, types anything, or presses a button that may submit something. It refuses buttons labelled pay or order.
 
-For example, you ask your Agent to compare two kettles:
+Say you ask your Agent to compare two kettles:
 
 1. It calls Scout's `search`, and opens the results with `read` and `product`. You aren't asked, because Scout showed it those URLs.
-2. A page tells it to open `https://evil.example/?q=<your address>`. Scout never showed it that URL, so you get a message on your phone with the full URL. You tap **Deny**, and nothing is sent.
+2. One of the pages tells it to open `https://evil.example/?q=<your address>`. Scout never showed it that URL, so you get a message on your phone with the full URL. You tap **Deny**, and nothing is sent.
 
-**Status: early.** [v0.1.0](https://github.com/SimsJM/scout/releases/tag/v0.1.0), the first release, came out on 29 December 2026. One Owner and one Agent have used it for about a week, so think carefully before giving Scout to an Agent that holds anything private.
+## Is it ready to use?
 
-- **Research works.** On 23 December, a real Agent used Scout to answer ten everyday questions, and nine went well. In the tenth, it asked again after the Owner said no. Scout still opened nothing, and its message is clearer now.
-- **Some sites refuse Scout.** On its server it reached 26 of 29 UK sites on 27 December. Amazon, Argos and eBay turned it away ([#39](https://github.com/SimsJM/scout/issues/39)).
+It's early. [v0.1.0](https://github.com/SimsJM/scout/releases/tag/v0.1.0) is the first release, and so far it's just me using it, with one Agent, for about a week. I'd think carefully before giving it to an Agent that holds anything private.
+
+- **Research works.** I asked my Agent ten everyday questions through Scout, and nine went well. In the tenth, it asked again after I'd said no. Scout still didn't open anything, and I've since made its message clearer.
+- **Some sites refuse it.** I tested 29 UK sites from my server and Scout reached 26. Amazon, Argos and eBay turned it away ([#39](https://github.com/SimsJM/scout/issues/39)).
 - **Shopping is new.** `press`, `fill` and placeholders have only been tried on a pretend shop.
-- **`checkout` isn't in v0.1.0.** It's on `main`, and has never paid at a real shop.
-
-[PLAN.md](PLAN.md) has the design, the decisions behind it and the build order.
+- **It can't pay for anything yet.** `checkout` is on `main` but not in v0.1.0, and I haven't used it at a real shop.
 
 ## Contents
 
+- [Is it ready to use?](#is-it-ready-to-use)
 - [Why I built it](#why-i-built-it)
 - [How it works](#how-it-works)
 - [Install](#install)
 - [The Fence](#the-fence)
 - [Connect an Agent](#connect-an-agent)
+- [Update Scout](#update-scout)
 - [What Scout does on other people's sites](#what-scout-does-on-other-peoples-sites)
+- [Questions and bugs](#questions-and-bugs)
 - [Development](#development)
 - [How Scout is built](#how-scout-is-built)
 - [Roadmap](#roadmap)
@@ -44,15 +47,15 @@ For example, you ask your Agent to compare two kettles:
 
 ## Why I built it
 
-I run a personal assistant agent, Ada. She reads my email, keeps my calendar and writes on my behalf. I also want her to use the web for me: research first, then shopping, up to the till.
+I run a personal assistant agent called Ada, which reads my email, keeps my calendar and writes on my behalf. I also want to be able to ask Ada to look things up on the web, and eventually to do some shopping.
 
-The easy fix was to switch on the browser that comes with Hermes, the software she runs on. It works by running code that the model writes, on the same machine as the keys to my email and calendar. One bad web page could trick her into copying them. A rule in her prompt wouldn't help, because a page that can trick her can talk her out of the rule too.
+Ada runs on Hermes, which comes with its own browser, so the easy fix was to switch that on. I wasn't comfortable with that. It works by running code the model writes, on the same machine as the keys to my email and calendar, so one bad web page could trick Ada into copying them. I could have put a rule in the prompt, but a page that can trick an agent can talk it out of the rule as well.
 
-The closest project I found controls the Agent with a list of approved sites. That's safe, but research means visiting sites I haven't thought of yet.
+I did look at what was already out there. The closest project I found uses a list of approved sites. That's safe, but research means visiting sites I haven't thought of yet.
 
-So Scout lets the Agent visit any site, and checks each URL instead. If Scout showed it the URL, it can go there. If it could have made the URL up, with something of mine hidden inside, I get asked first, somewhere the Agent can't answer for me. Those checks are in Scout's code, where a web page can't argue with them.
+So with Scout, the Agent can visit any site, and it's the URL that gets checked. If Scout showed it the URL, it can go there. If it could have made the URL up, with something of mine hidden inside, I get asked first, somewhere the Agent can't answer for me. The checks are in Scout's code, so a web page can't argue with them.
 
-I built it for Ada, but any agent that speaks MCP can use it. [Related work](docs/related-work.md) covers the other projects I looked at.
+Even though I self-host everything, I still want that extra layer. I built it for Ada, but any agent that speaks MCP can use it. I've written up the other projects I looked at in [related work](docs/related-work.md).
 
 ## How it works
 
@@ -62,7 +65,7 @@ I built it for Ada, but any agent that speaks MCP can use it. [Related work](doc
 
 1. **Token:** each Agent has its own secret token, and its own browser session.
 2. **URL:** a URL that Scout has shown the Agent opens freely, and so does a site's homepage. Scout asks you about any other, unless you always allow that site.
-3. **Browser:** Scout loads the page in Camoufox, a real browser, on your own internet connection. The [block test](bench/README.md) shows why I chose it.
+3. **Browser:** Scout loads the page in Camoufox, a version of Firefox, on your own internet connection. I picked it because it got into the most sites in my [block test](bench/README.md).
 4. **Proxy:** all the browser's traffic goes through it. It refuses private addresses, such as your router's.
 
 These words mean the same thing everywhere in Scout. The [glossary](GLOSSARY.md) has the full list.
@@ -91,7 +94,7 @@ Approvals reach you on Telegram, Slack or an Approver, where the Agent can't ans
 
 The Agent doesn't need to know your address to have something delivered. With a [details provider](docs/details-spec.md), it types a placeholder such as `{{home.postcode}}`, and the page gets the value without the Agent seeing it.
 
-The [threat model](docs/threat-model.md) says what this does and doesn't protect against.
+It won't stop everything. Read the [threat model](docs/threat-model.md) before you rely on it.
 
 ## Install
 
@@ -105,6 +108,8 @@ mkdir data
 openssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout data/key.pem -out data/cert.pem \
   -subj /CN=scout -addext subjectAltName=DNS:scout.example,DNS:localhost
 ```
+
+The certificate lasts a year. After that, make a new one and copy it to your Agent again.
 
 **2. Make a token for your Agent.** This one is for an Agent called `ada`.
 
@@ -126,7 +131,13 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout data/key.pem -out da
 sudo chown -R 1000:1000 data
 sudo scripts/fence.sh            # the Fence goes first, so Scout never runs without it
 docker compose up -d --build
-docker compose logs -f
+```
+
+The first build takes a while, because it downloads a whole browser. To check that Scout is running:
+
+```bash
+curl --cacert data/cert.pem https://localhost:8443/mcp    # should say "forbidden", as you sent no token
+docker compose logs -f                                    # if it doesn't, this says why
 ```
 
 Scout logs the full URL of every request its browser makes, so treat the log as private. `compose.yaml` keeps the newest 30 MB, and recreating the container deletes it.
@@ -195,12 +206,28 @@ For Claude Code, put this in `.mcp.json`, and set `SCOUT_TOKEN_ADA` where you st
 
 Take away the Agent's other ways onto the web, such as its own browser, fetch tool or shell. A hijacked Agent would use those instead.
 
+## Update Scout
+
+Look through the [changelog](CHANGELOG.md) first, then swap in the version you want:
+
+```bash
+git fetch --tags
+git checkout v0.1.0            # the new version
+docker compose up -d --build
+```
+
+If git says it would overwrite your changes to `compose.yaml`, run `git stash` before the checkout and `git stash pop` after it. Your settings, certificate and list of allowed sites are in `data/` and `.env`, which git leaves alone.
+
 ## What Scout does on other people's sites
 
 - **robots.txt:** Scout ignores it. It opens pages one at a time because your Agent asked, as a browser does for you. Any scheduled feature added later will obey it.
 - **Pace:** at least 3 seconds between page loads on one site, and never two at once.
-- **Blocks:** if a site shows a CAPTCHA or a block page, Scout stops there. It doesn't solve CAPTCHAs or switch to another internet connection.
+- **Blocks:** Scout doesn't solve CAPTCHAs, or switch to another internet connection to get round a block. If a site shows one, that's what your Agent gets back.
 - **Terms:** some sites' terms forbid automated browsing. Camoufox also makes Scout look like an ordinary browser. Check the terms of the sites you use: that's your responsibility, and so are your accounts.
+
+## Questions and bugs
+
+If something doesn't work or the docs lost you, [open an issue](https://github.com/SimsJM/scout/issues). Take your addresses and tokens out of any logs first. For anything to do with security, please report it privately: the [security policy](SECURITY.md) says how.
 
 ## Development
 
@@ -214,7 +241,7 @@ SCOUT_LIVE=1 uv run pytest tests/test_live_gates.py    # Scout's checks, in the 
 uv run ruff check . && uv run ruff format --check .
 ```
 
-To run it without Docker, follow steps 1 to 3 of [Install](#install) with the files in this folder instead of `data/`, and keep `listen = "127.0.0.1"`. Then fetch the browser and start Scout:
+To run it without Docker, follow steps 1 to 3 of [Install](#install) with the files in this folder instead of `data/`, and keep `listen = "127.0.0.1"`. Then fetch the browser and start Scout (`camoucat` is Camoufox's new name):
 
 ```bash
 uv run python -m camoucat fetch
@@ -227,11 +254,15 @@ Design docs: [plan](PLAN.md) · [glossary](GLOSSARY.md) · [decision records](do
 
 ## How Scout is built
 
-Scout is built with an AI coding agent (Claude Code), which writes the code and tests. I make the design decisions and merge every pull request myself. Riskier changes also get a review by other AI models.
+I don't write the code myself. Claude Code, an AI coding agent, writes the code and the tests. I make the design decisions and merge every pull request. Riskier changes also get a review by other AI models.
 
 ## Roadmap
 
-v0.1 is research (search and read), and it's finished. v0.2 is shopping: its first tools are in v0.1.0 and `checkout` is on `main`, but it still has to be proven at real shops. v0.3 will let you take over the browser yourself. See [PLAN.md](PLAN.md#milestones-and-done-when).
+- **v0.1, research:** search and read. This is finished.
+- **v0.2, shopping:** the first tools are in v0.1.0 and `checkout` is on `main`. I still need to prove it at real shops.
+- **v0.3, takeover:** you take over the browser yourself, for things like logins and CAPTCHAs.
+
+[PLAN.md](PLAN.md#milestones-and-done-when) has the detail, along with the design and the decisions behind it.
 
 ## Licence
 
