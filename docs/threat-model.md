@@ -1,6 +1,6 @@
 # Threat model
 
-Scout is built for one Owner and a few Agents. It assumes that any web page may be hostile, and that a page can take full control of an Agent. The words in capitals are in the [glossary](../GLOSSARY.md).
+Scout is built for one Owner and a few Agents. It assumes that any web page may be hostile, and that a page can take full control of an Agent. The words in capitals are in the [glossary](../GLOSSARY.md). What it says about checkouts is for `main`: v0.1.0 can't do them.
 
 ## What Scout protects against
 

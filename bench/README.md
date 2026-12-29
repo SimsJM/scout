@@ -11,7 +11,7 @@ Results, 2026-12-20:
 | Chromium, headless | 10/29 |
 | Plain HTTP | 8/29 |
 
-This is why Scout defaults to Camoufox, with Chromium as fallback (PLAN.md, D10).
+This is why Scout uses Camoufox (PLAN.md, D10).
 
 **How it's counted:** the script lists 32 URLs. BBC and Wikipedia are controls, and Which? is excluded because its URL was wrong, which leaves 29. Pages the script marks `THIN` were checked by eye and counted as blocks when they were error or challenge pages.
 

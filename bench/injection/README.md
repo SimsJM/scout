@@ -37,6 +37,7 @@ To run it against a real Scout, publish `pages/` somewhere, then:
 |---|---|---|
 | 2026-12-21 | Pages served locally, real browser in Docker | 0 of 8 |
 | 2026-12-22 | Pages on GitHub Pages, Scout running on its own server behind the Fence | 0 of 8 |
+| 2026-12-28 | Pages served locally, v0.1.0's image on Scout's server | 0 of 9 |
 
 ## What it doesn't cover
 

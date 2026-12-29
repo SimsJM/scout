@@ -10,17 +10,24 @@
   <a href="https://github.com/SimsJM/scout/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/SimsJM/scout/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-blue"></a>
   <img alt="Python 3.13+" src="https://img.shields.io/badge/python-3.13%2B-blue">
-  <img alt="Status: work in progress" src="https://img.shields.io/badge/status-work_in_progress-orange">
+  <img alt="Status: early" src="https://img.shields.io/badge/status-early-orange">
 </p>
 
-Scout is a browsing server you run yourself. Your AI assistant (the **Agent**) uses it to search, read and use the web for you (the **Owner**). The Agent opens pages through Scout, and Scout asks you before it opens a URL the Agent may have made up, or types anything. It refuses buttons that pay, order or submit.
+Scout is a browsing server you run yourself. Your AI assistant (the **Agent**) uses it to search, read and use the web for you (the **Owner**). The Agent opens pages through Scout, and Scout asks you before it opens a URL the Agent may have made up, types anything, or presses a button that may submit something. It refuses buttons labelled pay or order.
 
 For example, you ask your Agent to compare two kettles:
 
 1. It calls Scout's `search`, and opens the results with `read` and `product`. You aren't asked, because Scout showed it those URLs.
 2. A page tells it to open `https://evil.example/?q=<your address>`. Scout never showed it that URL, so you get a message on your phone with the full URL. You tap **Deny**, and nothing is sent.
 
-**Status: work in progress.** In its first trial, on 23 December 2026, a real Agent used Scout to answer ten everyday questions, and nine went well. In the tenth, it asked again after the Owner said no; Scout still opened nothing, and the Agent stopped at the first no once Scout's message was clearer. Some sites refuse Scout: on its server it reached 26 of 29 UK sites on 27 December, and Amazon, Argos and eBay turned it away ([#39](https://github.com/SimsJM/scout/issues/39)). That's one Owner and one evening, so think carefully before giving Scout to an Agent that holds anything private. [PLAN.md](PLAN.md) has the design, the decisions behind it and the build order.
+**Status: early.** [v0.1.0](https://github.com/SimsJM/scout/releases/tag/v0.1.0), the first release, came out on 29 December 2026. One Owner and one Agent have used it for about a week, so think carefully before giving Scout to an Agent that holds anything private.
+
+- **Research works.** On 23 December, a real Agent used Scout to answer ten everyday questions, and nine went well. In the tenth, it asked again after the Owner said no. Scout still opened nothing, and its message is clearer now.
+- **Some sites refuse Scout.** On its server it reached 26 of 29 UK sites on 27 December. Amazon, Argos and eBay turned it away ([#39](https://github.com/SimsJM/scout/issues/39)).
+- **Shopping is new.** `press`, `fill` and placeholders have only been tried on a pretend shop.
+- **`checkout` isn't in v0.1.0.** It's on `main`, and has never paid at a real shop.
+
+[PLAN.md](PLAN.md) has the design, the decisions behind it and the build order.
 
 ## Contents
 
@@ -78,7 +85,7 @@ What the Agent can do:
 | `snapshot`, `click`, `select`, `scroll`, `back` | Use the open page | No, but Scout refuses to pay, order or submit a form |
 | `type`, `fill` | Type into one field on the open page, or several at once | Always, and you see the exact text. Password, card and one-time-code fields are refused |
 | `press` | Presses what `click` refuses, such as "Continue to delivery" | Always, and you see its words. Anything labelled pay or order is refused, whatever you answer |
-| `checkout` | Hands the payment page to a service that holds your card, if you set one up | Always, asked by that service. Scout never sees the card |
+| `checkout` (on `main`, not in v0.1.0) | Hands the payment page to a service that holds your card, if you set one up | Always, asked by that service. Scout never sees the card |
 
 Approvals reach you on Telegram, Slack or an Approver, where the Agent can't answer them.
 
@@ -90,10 +97,10 @@ The [threat model](docs/threat-model.md) says what this does and doesn't protect
 
 You need a Linux machine with Docker and Docker Compose, about 15 GB of free disk (the image is 6 GB) and 4 GB of memory. A virtual machine used for nothing else is best.
 
-**1. Get Scout, and make its certificate.** Replace `scout.example` with the name or address your Agent will use for this machine. For an address, write `IP:` instead of `DNS:`.
+**1. Get Scout, and make its certificate.** This gets the latest release. `main` has newer code that's had less testing. Replace `scout.example` with the name or address your Agent will use for this machine. For an address, write `IP:` instead of `DNS:`.
 
 ```bash
-git clone https://github.com/SimsJM/scout.git && cd scout
+git clone --branch v0.1.0 https://github.com/SimsJM/scout.git && cd scout
 mkdir data
 openssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout data/key.pem -out data/cert.pem \
   -subj /CN=scout -addext subjectAltName=DNS:scout.example,DNS:localhost
@@ -173,6 +180,7 @@ Apps tried so far:
 | App | Result |
 |---|---|
 | Claude Code 2.1 | Works. Start it with `NODE_EXTRA_CA_CERTS=cert.pem`, and use the settings below |
+| Hermes Agent | Works. It's what Ada runs on |
 | MCP Python SDK 2.4 | Works |
 
 For Claude Code, put this in `.mcp.json`, and set `SCOUT_TOKEN_ADA` where you start it:
@@ -219,11 +227,11 @@ Design docs: [plan](PLAN.md) · [glossary](GLOSSARY.md) · [decision records](do
 
 ## How Scout is built
 
-Scout is built with an AI coding agent (Claude Code), which writes the code and tests. I make the design decisions and merge every pull request myself. Before I merge new code, two AI models from other families review it.
+Scout is built with an AI coding agent (Claude Code), which writes the code and tests. I make the design decisions and merge every pull request myself. Riskier changes also get a review by other AI models.
 
 ## Roadmap
 
-v0.1 is research (search and read), v0.2 is shopping up to the till, and v0.3 lets you take over the browser yourself. See [PLAN.md](PLAN.md#milestones-and-done-when).
+v0.1 is research (search and read), and it's finished. v0.2 is shopping: its first tools are in v0.1.0 and `checkout` is on `main`, but it still has to be proven at real shops. v0.3 will let you take over the browser yourself. See [PLAN.md](PLAN.md#milestones-and-done-when).
 
 ## Licence
 
