@@ -4,16 +4,19 @@ All notable changes to Scout are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-28
-
-The first release: search, reading, and careful browsing with an Owner's Approval. The shopping tools (`press`, `fill` and the details provider) are early: they've been tried on a pretend shop only. There's no checkout yet, and Scout refuses card fields and buttons labelled pay or order.
-
 ### Added
 
 - `checkout`, which hands the shop's payment page to an outside service that pays, such as Quartermaster. Scout never sees the card. It leaves the browser first, and the browser process keeps it out. After an unclear outcome, Scout refuses another checkout at that shop for 24 hours. See `docs/checkout-spec.md`.
 - `python -m scout browser`, the browser in a process and container of its own, with the `checkout` profile in `compose.yaml`. It starts afresh after each checkout.
 - `scripts/fence.sh` takes `TILL`, the one machine that may take the browser over.
 - Decision record 0005.
+
+## [0.1.0] - 2026-12-28
+
+The first release: search, reading, and careful browsing with an Owner's Approval. The shopping tools (`press`, `fill` and the details provider) are early: they've been tried on a pretend shop only. There's no checkout yet, and Scout refuses card fields and buttons labelled pay or order.
+
+### Added
+
 - `press`, which clicks what `click` refuses, such as "Add to basket" or "Continue to delivery", after an Approval that shows its words. One form can leave the approved page, to the same site only. It refuses anything labelled pay or order, whatever the Owner answers.
 - `fill`, which types into several fields with one Approval.
 - A details provider: the Agent types a placeholder such as `{{home.postcode}}`, and the value goes to the page without the Agent seeing it. See `docs/details-spec.md`.
