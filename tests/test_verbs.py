@@ -142,6 +142,10 @@ def test_words_that_only_look_sensitive(words):
         *("Book", "Add to basket and pay now", "Add x to basket. Place order"),
         *("Book now", "Reserve now", "Send payment", "Proceed with payment", "Reorder"),
         *("placeorder", "Start your membership", "Complete your subscription"),
+        *("Book tickets", "event Book tickets", "Reserve table", "Confirm and book"),
+        *("Place orders", "Add gift note and place order to basket", "Preorder now"),
+        *("Make a donation", "Place bet", "Set up Direct Debit", "ordernow"),
+        *("Review your order and pay", "Review and place order"),
     ],
 )
 def test_press_refuses_these_whatever_the_owner_says(words):
@@ -156,6 +160,12 @@ def test_press_refuses_these_whatever_the_owner_says(words):
         *("Proceed to payment", "Start checkout", "My orders"),
         *("Add The Jungle Book to basket", "Add to bag: Book Light"),
         *("Add Order of the Phoenix to your basket", "Family Reserve Merlot: add"),
+        *(
+            "Add Pay As You Go SIM to basket",
+            "Review your order",
+            "The Jungle Book: add",
+        ),
+        "Add to basket Harry Potter and the Order of the Phoenix",
     ],
 )
 def test_press_asks_the_owner_about_these(words):
@@ -166,7 +176,8 @@ def test_press_asks_about_a_delivery_choice_that_mentions_ordering():
     words = {"words": "Next day, order by 8pm"}
     radio = {"type": "radio", "tag": "INPUT"}
     assert not why_not_press(PLAIN | words | radio)
-    assert not why_not_press(PLAIN | radio | {"words": "Pay by card"})
+    for words_ in ("Pay by card", "Pay later", "Order today for delivery tomorrow"):
+        assert not why_not_press(PLAIN | radio | {"words": words_})
     assert why_not_press(PLAIN | radio | {"words": "Place order and pay now"})
     # A link can call itself a radio button.
     assert why_not_press(PLAIN | words | {"type": "radio", "tag": "A"})
@@ -174,7 +185,12 @@ def test_press_asks_about_a_delivery_choice_that_mentions_ordering():
 
 
 @pytest.mark.parametrize(
-    "words", ["Reorder", "Proceed with payment", "Start free trial", "placeorder"]
+    "words",
+    [
+        *("Reorder", "Proceed with payment", "Start free trial", "placeorder"),
+        *("Preorder now", "Make a donation", "Place bet", "Set up Direct Debit"),
+        "ordernow",
+    ],
 )
 def test_click_refuses_whatever_press_refuses(words):
     assert why_not_click(PLAIN | {"words": words})

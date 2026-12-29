@@ -798,8 +798,12 @@ def test_an_approved_press_lets_one_form_through_to_the_same_site():
         assert await sent(there + "take", here=there) == "stopped"
         # A page that's only being read: a form to itself, but to nobody else.
         session.pressing = ""
-        assert await sent(URL + "check", page=object()) == "went"
-        assert await sent(URL + "add", here=there, page=object()) == "stopped"
+        reading = object()
+        session.tabs[reading] = type("Tab", (), {})()
+        assert await sent(URL + "check", page=reading) == "went"
+        assert await sent(URL + "add", here=there, page=reading) == "stopped"
+        # A window that a page opened by itself, long after the click.
+        assert await sent(URL + "add", page=object()) == "stopped"
 
     asyncio.run(go())
 

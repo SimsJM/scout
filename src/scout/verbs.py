@@ -86,23 +86,28 @@ _FINAL = re.compile(
 )
 # What press refuses even if the Owner says yes: paying is for the Owner.
 _PAYS = re.compile(
-    r"\b(pay|paypal|buy|(re|place)?order|purchase|subscribe|donate|bid|transfer|delete"
-    r"|authori[sz]e|(pay|buy)now|(complete|make|finish|finali[sz]e|place|take|submit|confirm)( \w+){0,2} "
-    r"(payment|booking|reservation|checkout)|(send|process|proceed with)( \w+){0,2} payment"
+    r"\b(pay(?! as you go)|paypal|buy|(re|pre|place)?order(?! of the)|purchase|subscribe|donate|bid|transfer|delete"
+    r"|authori[sz]e|(pay|buy|order|book|donate)now"
+    r"|(complete|make|finish|finali[sz]e|place|take|submit|confirm)( \w+){0,2} "
+    r"(payment|booking|reservation|checkout|orders|bets?|donation)|set ?up( \w+){0,2} direct debit|(send|process|proceed with)( \w+){0,2} payment"
     r"|(complete|confirm|start|begin|activate)( \w+){0,2} (membership|subscription|trial)"
     # As orders, not as in "The Jungle Book" or "Family Reserve".
-    r"|(book|reserve) (now|online|today|here|it|this|your|my|an?))\b|^\W*(book|reserve)\W*$",
+    r"|(and|to) (book|reserve)|(book|reserve) (now|online|today|here|it|this|your|my|an?|tickets?|tables?"
+    r"|seats?|rooms?|slots?|appointments?))\b|^\W*(book|reserve)\b",
     re.IGNORECASE,
 )
 # The name of what goes in the basket can say anything: "Add Order of the Phoenix to basket".
 _ADDS = re.compile(
-    r"\badd (?:(?!pay|buy)\w+ ){0,30}?to (?:\w+ )?(?:basket|bag|cart|trolley)\b",
+    r"\badd (?:(?!pay|buy|place|purchase|checkout)\w+ ){0,30}?to (?:\w+ )?(?:basket|bag|cart|trolley)\b",
     re.IGNORECASE,
 )
 # A choice, not an order: "Next day, order by 8pm", "Pay by card".
 _CHOICES = re.compile(
-    r"\b(order (by|before|within)|pay (by|with|in|on|using))\b", re.IGNORECASE
+    r"\b(order (by|before|within|today for)|pay (by|with|in|on|using|later))\b",
+    re.IGNORECASE,
 )
+# A look at what's in the basket: "Review your order".
+_SHOWS = re.compile(r"\b(re)?view (your |my |the )?order\b", re.IGNORECASE)
 _SENSITIVE = re.compile(
     r"\b(pass ?(word|code|phrase|wd)?|pwd|(credit|debit)?card(number|code|no)?|cc(num|number)?|cvv\d?|cvc\d?|csc"
     r"|security ?(code|answer)|memorable|iban|sort ?code|account ?(number|no)|otp|one time|verification|2fa|mfa"
@@ -154,7 +159,8 @@ def why_not_press(about: dict) -> str:
         return "it has no words, so the Owner couldn't tell what it does"
     if len(about["words"]) > MAX_PRESSED:
         return "it has too much text to show the Owner"
-    words = _ADDS.sub(" ", _words(about["words"]))
+    # "added", so that a product called "Book Light" doesn't start the label.
+    words = _SHOWS.sub(" ", _ADDS.sub("added", _words(about["words"])))
     # A link can call itself a radio button, so its tag counts too.
     if about["tag"] == "INPUT" and about["type"] in ("radio", "checkbox"):
         words = _CHOICES.sub(" ", words)
