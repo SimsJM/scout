@@ -11,6 +11,8 @@ A self-hosted, open-source (MIT) browsing server that lets an AI **Agent** searc
 
 ## Decisions (all settled 2026-12-21)
 
+Two aren't quite how it turned out. The Chromium fallback (D10, D13) was never built: Scout uses Camoufox only. And the reviews by other models (D16) haven't covered every pull request.
+
 | # | Decision | Why, briefly |
 |---|---|---|
 | D1 | A general MCP browsing server; Ada is the first user, not the design centre | Reusable by others, and keeps private details out by design |
@@ -45,7 +47,9 @@ A self-hosted, open-source (MIT) browsing server that lets an AI **Agent** searc
 
 ## Milestones and "done when"
 
-v0.1 and v0.1.1 finished on 2026-12-23, with one check missed (number 4 below).
+v0.1 and v0.1.1 finished on 2026-12-23, with one check missed (number 4 below). Release v0.1.0, on 2026-12-29, has both, and the first v0.2 tools: `press`, `fill` and the details provider.
+
+v0.2 isn't done. `checkout` is on `main`, and nothing has been tried at a real shop. The guest profile for each task and the signed-in profile aren't built.
 
 **v0.1, research.** Done when, on the Owner's cluster with Ada:
 1. 10 real research questions (cinema times, live prices, opening hours, a PDF) get answers linked to pages Scout read.

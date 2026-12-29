@@ -1,5 +1,7 @@
 # Checkout
 
+> **New, and not in v0.1.0.** This is on `main` only. It has been tested with a pretend shop, and has never paid at a real one.
+
 Scout can fill a basket and go as far as the payment page. It can't pay. With a checkout service, it hands that page over to something that holds the Owner's card, asks the Owner, and pays. [Quartermaster](https://github.com/SimsJM/quartermaster) is one, and its [checkout spec](https://github.com/SimsJM/quartermaster/blob/main/docs/checkout-spec.md) defines the request and the answer. This page covers Scout's side, and why it's built this way: [decision 0005](adr/0005-a-checkout-takes-the-browser-over.md).
 
 ## What happens
@@ -23,7 +25,7 @@ A clear "not paid" is the service saying so, a refused connection, or one of the
 
 ## Set it up
 
-The browser runs in its own container, with none of Scout's tokens or files.
+You need `main`, not v0.1.0: run `git switch main` in Scout's folder first. The browser runs in its own container, with none of Scout's tokens or files.
 
 **1. Make its certificate.** Scout knows it as `browser`. Replace `scout.example` with this machine's name or address as your checkout service reaches it. For an address, write `IP:` instead of `DNS:`.
 
